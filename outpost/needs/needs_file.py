@@ -4,6 +4,7 @@ Each kind has its own small reader below. A lockfile named under pypi: or npm: i
 python_lockfiles.py or js_lockfiles.py.
 """
 
+import re
 from pathlib import Path
 
 import yaml
@@ -120,5 +121,20 @@ def _read_files(path: Path, data: dict, needs: Needs) -> None:
             version=str(entry.get("version", "latest")),
             url=url,
             filename=str(entry.get("filename") or url.rstrip("/").rsplit("/", 1)[-1] or entry["name"]),
+            sha256=_sha256(path, entry),
         )
         add_unique(needs.files, [file_need])
+
+
+def _sha256(path: Path, entry: dict) -> str | None:
+    """A files entry's optional `sha256:`, in lower case.
+
+    Raises:
+        ConfigError: it is not 64 hex digits.
+    """
+    if entry.get("sha256") is None:
+        return None
+    sha256 = str(entry["sha256"]).strip().lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", sha256):
+        raise ConfigError(f"{path}: {entry['name']}: sha256 must be 64 hex digits (got {entry['sha256']!r})")
+    return sha256

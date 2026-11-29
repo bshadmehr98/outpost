@@ -5,12 +5,16 @@ from dataclasses import dataclass, field
 
 @dataclass(frozen=True)
 class FileNeed:
-    """One plain download: stored in the box as files/<name>/<version>/<filename>."""
+    """One plain download: stored in the box as files/<name>/<version>/<filename>.
+
+    sha256, when known (every pinned download, and a needs file's `sha256:`), is checked by fetch.
+    """
 
     name: str
     version: str
     url: str
     filename: str
+    sha256: str | None = None
 
 
 @dataclass(frozen=True)
