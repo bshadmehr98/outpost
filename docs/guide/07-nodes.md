@@ -35,10 +35,9 @@ What each step does on the server:
 1. **Name.** The Gitea name and IP go into `/etc/hosts`, and a small unit
    (`outpost-hosts.service`) puts them back at every boot. No DNS server is needed anywhere.
 2. **Clients.** The pip, npm and apt files of the config image are written on the host (the
-   package sources come in step 4, once the node knows what Gitea has), plus
-   `/etc/docker/daemon.json` with the node's own DNS server (no registry mirror: images are
-   named by their Gitea copy, and Docker trusts it through `certs.d`), and
-   `/etc/profile.d/outpost.sh` with `PIP_INDEX_URL` and friends for interactive shells.
+   package sources come in step 4, once the node knows what Gitea has), plus Docker's
+   `certs.d` CA and `/etc/profile.d/outpost.sh` with `PIP_INDEX_URL` and friends for
+   interactive shells.
 3. **Trust.** The CA is copied to `/etc/outpost/ca.crt`, into the system trust store, into
    Docker's `certs.d/gitea.lab/` and referenced by pip, npm and apt explicitly, so every client
    trusts Gitea's certificate whichever store it reads. Setup then checks that the node can
@@ -59,11 +58,15 @@ What each step does on the server:
    resolvers. Docker's `daemon.json` hands that server to every container and build; k3s hands
    it to every pod through `--resolv-conf`.
 7. **Runtime.** For `compose` and `swarm`: Docker's static binaries, a systemd unit ordered
-   after the egress unit, the Compose and buildx CLI plugins. The first Swarm node runs
+   after the egress unit, `/etc/docker/daemon.json` with the node's own DNS server (no registry
+   mirror: images are named by their Gitea copy), the Compose and buildx CLI plugins. The first Swarm node runs
    `docker swarm init`, the others join as workers with the token. For `k3s`: `registries.yaml`
    that gives containerd the CA for Gitea, the k3s air-gap image bundle placed where k3s looks, and
-   the official installer run with `INSTALL_K3S_SKIP_DOWNLOAD=true`; agents join the server
-   with its node token.
+   the official installer run with `INSTALL_K3S_SKIP_DOWNLOAD=true`; every node announces its
+   own address with `--node-ip`, and agents join the server with its node token. Run setup
+   again whenever something changed: a runtime is restarted only when a file it reads at start
+   changed (`daemon.json`, `registries.yaml`, the k3s command line), so a run with nothing
+   changed leaves your containers and pods alone.
 8. **Runner.** The official Gitea Actions runner is installed on the first node of each
    infrastructure, in host mode, labelled with the infrastructure's name. Chapter 9 uses it.
 

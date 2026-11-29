@@ -2,7 +2,7 @@
 
 ## Status
 
-`accepted` (asked for by the maintainer 2026-11-29). Built on the branch `fix/node-config`.
+`accepted (asked for by the maintainer 2026-11-29)`. Built on the branch `fix/node-config`.
 
 ## Context
 
@@ -158,13 +158,17 @@ A failed install writes no file, so the next run tries again.
 
 ## Tests
 
-- `tests/test_ssh.py`: the write script, run with bash in a temporary folder, says `changed` for a
-  new or different file and `unchanged` for the same content, and leaves the content right.
-- `tests/test_infra.py`: Docker is not restarted on a second compose setup, and is restarted when
-  the node's address changed; `registries.yaml` is written and k3s restarted when the Gitea name
-  changed, and nothing restarts on a second k3s setup; an agent gets `--node-ip <its ip>`; the
-  installer runs again when the recorded command line differs.
-- `tests/test_gitea_client.py`: a second, smaller box keeps the apt, apk and rpm sources Gitea has,
-  and drops a recorded one Gitea does not serve.
+- `tests/test_ssh.py::test_a_write_replaces_the_file_only_when_its_content_differs`: the write
+  script, run with bash, says `changed` for a new or different file and `unchanged` for the same
+  content, and writes in place.
+- `tests/test_infra.py::test_docker_restarts_only_when_its_config_changed`: no restart on a second
+  compose setup, a restart when the node's address changed.
+- `tests/test_infra.py::test_k3s_second_run_restarts_nothing_and_a_new_gitea_name_restarts_k3s`, and
+  `test_k3s_runs_the_installer_again_when_its_command_line_changed` (an agent set up by the previous
+  version is reinstalled once, with `--node-ip`, and not again); `test_k3s_server_and_agent` checks
+  the agent's `--node-ip`.
+- `tests/test_gitea_client.py::test_a_smaller_box_keeps_the_package_sources_gitea_has` (and drops a
+  recorded suite Gitea does not serve), `test_upload_records_what_gitea_serves_after_a_smaller_box`
+  (`upload` passes the previous `state/upload.json`).
 - Integration: `tests/integration/test_full_flow.py` runs `infra setup` on the lab as before; no
   new integration test.

@@ -397,8 +397,9 @@ privilege down, not to pretend to remove it.
 2. **Read the bits.** Extend `permissions_in_words` in [`ssh/permissions.py`](../../outpost/ssh/permissions.py)
    to say "(setuid)" when bit `0o4000` is set, and write a test for `0o4755` and `0o0644` in
    [`tests/test_ssh.py`](../../tests/test_ssh.py).
-3. **A window for secrets.** `Host.write` runs `cat > file` and then `chmod`. For a new file, what mode
-   does it have between the two commands (think of the umask)? Does that matter for
+3. **A window for secrets.** `Host.write` saves the content in a `mktemp` file (mode 600), then runs
+   `cat "$new" > file` and then `chmod`. For a new file, what mode does `file` have between the last
+   two commands (think of the umask)? Does that matter for
    `~/.docker/config.json`, written with `mode="0600"`? Propose an order of commands with no window
    (hint: `umask 077` in the same `bash -c`).
 4. **Drop a capability.** On a lab Gitea, add a drop-in that empties the bounding set

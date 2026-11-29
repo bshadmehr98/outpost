@@ -287,6 +287,15 @@ without this, which is why every check but apt's passed. The URL is now the Gite
 always reached by name, so the two can no longer be equal. Lesson: a proxy's name and the names on
 `NO_PROXY` should not overlap, however harmless it looks.
 
+**The right file on disk, the old config in memory.** `infra setup` rewrote `daemon.json` on every
+run but restarted Docker only for new binaries, and wrote `registries.yaml` only when it installed
+k3s. Run again after a node got a new address or Gitea a new name, it reported success while the
+running daemons still used the old values; `infra verify` read the files and agreed. Rule 5 was
+read as "a second run changes nothing", and the other half, "a changed input reaches the running
+service", was missed. Now `Host.write` says whether a file changed and the runtime restarts on
+exactly that ([0007](changes/0007-node-config-stays-current.md)). Lesson: for a service that reads
+its config at start, idempotence means "restart when the config changed, and only then".
+
 ## Implementation decisions
 
 From now on, a small choice made while building, where the design leaves a question open, gets a

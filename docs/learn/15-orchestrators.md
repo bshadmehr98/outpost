@@ -215,15 +215,20 @@ its token, then does each agent:
 
 ```python
     server_args = f"server --node-ip {server_ip} --resolv-conf {PATH_NODE_RESOLV_CONF} {ctx.args}".strip()
-    _install(server, ctx, server_args, {}, log)
+    _install(server, ctx, "k3s", server_args, {}, log)
     server.run(WAIT_UNTIL_READY, raise_on_failure=True)
     join_token = server.run("cat /var/lib/rancher/k3s/server/node-token", raise_on_failure=True).stdout.strip()
 ```
 
 ```python
         join = {"K3S_URL": f"https://{server_ip}:6443", "K3S_TOKEN": join_token}
-        _install(host, ctx, f"agent --resolv-conf {PATH_NODE_RESOLV_CONF}", join, log)
+        agent_args = f"agent --node-ip {facts[host.alias]['ip']} --resolv-conf {PATH_NODE_RESOLV_CONF}"
+        _install(host, ctx, "k3s-agent", agent_args, join, log)
 ```
+
+Every node, server or agent, announces its own address with `--node-ip`. Without it k3s takes the
+address on the default route, which on a node with two interfaces may be the one the other nodes
+cannot reach (chapter [06](06-addresses-and-routes.md)).
 
 `PATH_NODE_RESOLV_CONF` is `/etc/outpost/resolv.conf`, which holds `nameserver <node ip>`: the node's
 own CoreDNS from chapter 14. So a pod's lookup of `gitea.lab` goes: the cluster's CoreDNS → the node's
@@ -257,7 +262,7 @@ pods without a single pull. Every value is quoted with `shlex.quote`, because `a
 may contain quotes or `$` (chapter [02](02-shell-scripts.md)); `test_k3s_args_reach_the_installer_exactly`
 in [`tests/test_infra.py`](../../tests/test_infra.py) runs the line through a real shell.
 
-Before the installer runs, `registries_yaml()` writes:
+Every setup, before anything else, writes `/etc/rancher/k3s/registries.yaml` from `registries_yaml()`:
 
 ```python
     return (
@@ -274,6 +279,26 @@ The only registry named is Gitea itself, with Outpost's CA. There is no `docker.
 that says `image: alpine:3.20` asks Docker Hub and fails at the seal, while
 `gitea.lab/pkgs/library/alpine:3.20` works. The verification `registries.yaml points at gitea` greps
 for the Gitea name.
+
+k3s reads `registries.yaml` only when it starts, and the installer only runs when needed, so
+`_install` decides what a second run does:
+
+```python
+    registries_changed = host.write(REGISTRIES_PATH, registries_yaml(ctx))
+    if not _installed_with(host, exec_args):
+        log(f"==> {host.alias}: installing k3s {versions.K3S} from Gitea")
+        host.run(_install_script(ctx, exec_args, env), raise_on_failure=True)
+        host.write(INSTALL_EXEC_PATH, exec_args + "\n", mode="0600")  # only now: a failed install is tried again
+    elif registries_changed:
+        log(f"  [{host.alias}] registries.yaml changed, restarting {service}")
+        host.run(f"systemctl restart {service}", raise_on_failure=True)
+```
+
+`host.write` answers whether the file's content changed (chapter [01](01-ssh.md)). `_installed_with`
+is true when k3s is at the pinned version and `/etc/rancher/k3s/outpost-install-exec` holds the same
+command line, so a new `--node-ip` or a changed `args:` runs the installer again, which restarts the
+service. A new Gitea name or CA only restarts it. With nothing changed, nothing restarts: running
+pods are left alone. Why it is built this way: [design/changes/0007](../../design/changes/0007-node-config-stays-current.md).
 
 ### The egress proxy for pods: a ConfigMap
 
@@ -393,9 +418,11 @@ Lesson: when you change *how* something fails, check who was timing the failure.
    to `test_configmap_and_verify_lines`, that gives the egress proxy a `NO_PROXY` value with a `:` and a `#`
    in it and checks that `yaml.safe_load` of the result gives the value back unchanged. Then show what
    breaks if you remove the `json.dumps`.
-5. An agent is installed with `agent --resolv-conf ...` and no `--node-ip`, while the server gets
-   `--node-ip`. When would an agent pick the wrong address? Change `setup()` to pass the agent's own IP
-   from its facts, and extend `test_k3s_server_and_agent` in `tests/test_infra.py`.
+5. Agents used to be installed with `agent --resolv-conf ...` and no `--node-ip`. On `lab-k3s`, run
+   `k3s kubectl get nodes -o wide` and compare each node's `INTERNAL-IP` with `ip -4 addr`. Which
+   address would an agent with two interfaces have announced without the flag, and why would pod
+   traffic between nodes then break? Read how it was fixed, and how existing agents get the flag, in
+   [design/changes/0007](../../design/changes/0007-node-config-stays-current.md).
 
 ## Further reading
 

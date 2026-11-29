@@ -301,8 +301,11 @@ So the command line ssh sends is only `bash -s`, wrapped in the markers; the scr
 quotes and lines, travels as data. Chapter [02](02-shell-scripts.md) is about that script.
 
 `Host.write` needs stdin for the file's content, so its few steps go on the command line instead, as
-`bash -c '...'` quoted with `shlex.quote`, and `cat > file` copies stdin into the file. No temporary
-file, no scp.
+`bash -c '...'` quoted with `shlex.quote`. No scp. The content first goes to a `mktemp` file, and is
+copied over the file only when the two differ by sha256 (`replace_with_stdin_if_different` in
+[`commands.py`](../../outpost/ssh/commands.py)); the script prints `changed` or `unchanged`, and
+`write` returns `True` or `False`. A step that must restart a service when its config changed, and
+only then, uses that answer (chapter [14](14-containers-and-docker.md)).
 
 ### `put`: scp, then root
 

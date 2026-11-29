@@ -214,7 +214,7 @@ COPY --from=config / /
 | `fetch` | reads needs and lockfiles; pulls images with a small OCI client, wheels with `pip download` for the server's platform, OS packages with apt, apk or dnf inside a container of the right distro; writes `box/manifest.json` | nothing |
 | `gitea setup` | creates a private CA and a server certificate with `openssl` | copies the Gitea binary from the box over `scp`; writes `app.ini` (HTTPS 443, SQLite, registries and Actions on); creates the admin user, token and organisation; seals the host |
 | `upload` | verifies the box against its manifest; opens an SSH tunnel to port 443 | receives every file into the matching registry (409 for files it has); the `config` image is built on the laptop and pushed |
-| `infra setup` | | writes `/etc/hosts`, the CA, `pip.conf`, `npmrc`, an apt, apk or dnf source (by the node's family), `daemon.json` or `registries.yaml`; **seals**; then downloads CoreDNS, Docker or k3s and the Actions runner **from Gitea**; verifies |
+| `infra setup` | | writes `/etc/hosts`, the CA, `pip.conf`, `npmrc`, an apt, apk or dnf source (by the node's family); **seals**; then downloads CoreDNS, Docker (with `daemon.json`) or k3s (with `registries.yaml`) and the Actions runner **from Gitea**, restarting a runtime only when its config changed; verifies |
 | `check`, `demo push` | runs smoke checks over SSH; commits the demo through Gitea's API | the runner builds the image on the node; the deploy jobs run `compose up`, `stack deploy` or `kubectl apply` and wait until the node serves the new commit |
 
 Five ideas carry the design:
