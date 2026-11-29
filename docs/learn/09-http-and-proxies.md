@@ -173,8 +173,9 @@ How does a program know to use a proxy? By convention, not by standard: environm
 Go programs understand networks too; others vary. So a `NO_PROXY` list should hold names and
 addresses exactly as clients will use them, and networks only as a help.
 
-And some programs ignore all of it: Java needs `-Dhttps.proxyHost`, a Go program only reads the
-variables if it was written to (`http.ProxyFromEnvironment`), and busybox `wget` sends `https://` URLs
+And some programs ignore all of it: Java needs `-Dhttps.proxyHost`, a Go program that builds its own
+`http.Transport` reads the variables only if it sets `Proxy: http.ProxyFromEnvironment` (Go's default
+client does), and busybox `wget` sends `https://` URLs
 to a proxy as plain `GET`s instead of `CONNECT`. A proxy that relies on these variables is **opt-in**.
 
 ### Filtering by name, and why not transparently
@@ -352,8 +353,8 @@ kill %1
 ```
 
 The first fails because the certificate is not for `127.0.0.1`. The last works the way a browser
-would: the URL says `gitea.lab`, so SNI, the name check and the `Host` header all say `gitea.lab`, and
-`--resolve` sends the connection to the tunnel. Outpost's `Http` gets the same effect another way:
+would: the URL says `gitea.lab`, so SNI and the name check use `gitea.lab`, the `Host` header says
+`gitea.lab:8443`, and `--resolve` sends the connection to the tunnel. Outpost's `Http` gets the same effect another way:
 it keeps `127.0.0.1` in the URL, checks the chain but not the name, and sets `Host` itself.
 
 **The egress proxy.** Add an egress proxy to the lab's `servers.yml`, as the

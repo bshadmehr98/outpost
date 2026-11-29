@@ -9,13 +9,14 @@ still has no internet.
 ```yaml
 egress_proxy:
   allow: [api.twilio.com, "*.sendgrid.net"]
-  # host: gitea-1        # SSH alias; default: the Gitea host
+  # host: gitea-1        # SSH alias; default: the Gitea server
   # port: 3128
   # distro: noble        # which tinyproxy to fetch; default: what `outpost hosts` learned about the host
+  # name: proxy.internal # the name nodes use when the proxy is not on the Gitea server
 ```
 
 ```
-outpost fetch --only apt     # adds tinyproxy for the proxy host's distro by itself
+outpost fetch --only apt     # adds tinyproxy for the proxy host's distro by itself (--only rpm on the RHEL family)
 outpost upload
 outpost proxy setup          # install, seal, bring already set-up nodes up to date, verify
 outpost check hello-proxy --infra dev
@@ -37,7 +38,7 @@ A proxy can check the name, because the client tells it the name. That is the wh
 ```mermaid
 sequenceDiagram
     participant C as container (HTTPS_PROXY set)
-    participant P as tinyproxy on 10.0.0.5:3128 (the Gitea host)
+    participant P as tinyproxy on 10.0.0.5:3128 (the Gitea server)
     participant T as api.twilio.com
     C->>P: CONNECT api.twilio.com:443
     Note over P: name on the allow list?<br/>no: "HTTP/1.0 403 Filtered", logged
@@ -55,7 +56,7 @@ so a proxy that went wrong could not impersonate `api.twilio.com`. Plain HTTP re
 
 ## What is installed, and where
 
-The proxy is a host process under a systemd unit, by default on the Gitea host:
+The proxy is a host process under a systemd unit, by default on the Gitea server:
 
 | path | what |
 |---|---|
@@ -81,10 +82,11 @@ the unit hands the directory and the log to `outpost-proxy` as root before every
 `/etc/outpost/proxy.allow` and `/etc/logrotate.d/outpost-proxy`; `proxy setup` removes them, and
 the old `/var/log/outpost-proxy.log` is left for reading.
 
-On the Gitea host nothing of a node is prepared: it already resolves its own name and reaches
+On the Gitea server nothing of a node is prepared: it already resolves its own name and reaches
 itself. It only gets the CA in `/etc/outpost/ca.crt` (and `99outpost` for apt) and an apt or dnf
-source pointing at Gitea (the same code nodes use), so it can install tinyproxy. On any other host, `proxy setup` prepares it like a node first (`/etc/hosts`,
-CA, package sources, seal, CoreDNS), then installs the proxy. Alpine is refused as a proxy host.
+source pointing at Gitea (the same code nodes use), so it can install tinyproxy. On any other
+host, `proxy setup` prepares it like a node first (`/etc/hosts`, CA, package sources, seal,
+CoreDNS), then installs the proxy. Alpine is refused as a proxy host.
 
 `proxy setup` runs six steps, logged as `==> [n/6]`: connect (and check the family and the CPU
 type), package sources, tinyproxy from Gitea, user and configuration, service, seal with the
@@ -153,13 +155,13 @@ NO_PROXY=gitea.internal,10.0.0.5,localhost,127.0.0.1,10.0.0.0/8,172.16.0.0/12,19
 OUTPOST_PROXY_ALLOWED=api.twilio.com,*.sendgrid.net     (informational: the proxy enforces the list)
 ```
 
-On the Gitea host the URL is `http://<gitea address>:<port>`, an address every node may reach
+On the Gitea server the URL is `http://<gitea address>:<port>`, an address every node may reach
 already. Not the Gitea name: apt's https method, when `no_proxy` matches a destination, clears the
 proxy but keeps the proxy URL's host name, and if that equals the destination's it sends its
 `CONNECT` to the destination itself. With `HTTPS_PROXY=http://gitea.internal:3128`, every `apt-get
 update` from `https://gitea.internal` in a build (which gets the variables from the Docker client
-config) went to Gitea's TLS port as a proxy request and failed with "Reading from proxy failed". On another host it is `http://<egress_proxy.name>:<port>`
-(`proxy.internal` by default); that name goes into every node's `/etc/hosts`, so CoreDNS answers it
+config) went to Gitea's TLS port as a proxy request and failed with "Reading from proxy failed".
+On another host the URL is `http://<egress_proxy.name>:<port>` (`proxy.internal` by default); that name goes into every node's `/etc/hosts`, so CoreDNS answers it
 for containers too, and the proxy's address joins every node's allow list. In both cases
 `NO_PROXY` keeps Gitea and the private networks off the proxy.
 

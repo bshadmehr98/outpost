@@ -85,7 +85,7 @@ that matter:
 
 | field | what it says | Gitea's certificate |
 |---|---|---|
-| Serial Number | a number unique per CA | random |
+| Serial Number | a number unique per CA | random the first time, then one more each time (`pki/ca.srl`) |
 | Issuer | who signed it | `CN=Outpost CA` |
 | Validity | Not Before, Not After | 825 days from issue |
 | Subject | who it is about | `CN=gitea.internal` |
@@ -95,8 +95,9 @@ that matter:
 | Key Usage / Extended Key Usage | what the key may be used for | `TLS Web Server Authentication` |
 | Signature | the issuer's signature over all of the above | made with `secrets/ca.key` |
 
-The last four rows are **extensions**, added in version 3 of X.509. An extension can be marked
-*critical*: a client that does not understand it must reject the certificate.
+The SAN, Basic Constraints and the key usage rows are **extensions**, added in version 3 of X.509.
+An extension can be marked *critical*: a client that does not understand it must reject the
+certificate.
 
 ### The name lives in the SAN
 
@@ -104,7 +105,8 @@ Old certificates put the server's name in the Subject's Common Name (CN). That i
 CN is free text, and a certificate can need several names), so the rules changed: the name is
 checked against the SAN extension. RFC 6125 (2011) said a client must not look at the CN when a
 SAN is present; RFC 9525, which replaced it in 2023, drops the CN fallback altogether. Browsers and
-Go look only at the SAN, and so do most other modern clients. Outpost still writes `/CN=<name>`, which is harmless and makes the certificate readable.
+Go look only at the SAN, and so do most other modern clients. Outpost still writes `/CN=<name>`,
+which is harmless and makes the certificate readable.
 
 The SAN has typed entries. `DNS:gitea.internal` matches the name; it does not match the address
 `10.0.0.5`. A client that connects to `https://10.0.0.5/` needs an `IP:10.0.0.5` entry. That is
@@ -408,7 +410,8 @@ openssl x509 -in pki/gitea.crt -noout -checkend $((60*60*24*30)) && echo "still 
 openssl x509 -in pki/ca.crt -noout -subject_hash         # the name of the .0 file in the config image
 ```
 
-A CA of your own, in a scratch folder, with Outpost's code (no workspace needed):
+A CA of your own, in a scratch folder, with Outpost's code (no workspace needed; run it with
+Outpost's virtualenv active, so `python` can import `outpost`):
 
 ```
 mkdir /tmp/ca-play && cd /tmp/ca-play
@@ -438,6 +441,9 @@ The `--resolve` line shows the name check alone: same server, same certificate, 
 and still `SSL: no alternative certificate subject name matches target host name`.
 
 ## What went wrong here
+
+The first two are in the [CHANGELOG](../../CHANGELOG.md) ("Fixed"); the third is from
+[design/decisions.md](../../design/decisions.md).
 
 **The certificate was kept when the address changed.** The first `ensure_gitea_cert` decided
 whether to make a new certificate by looking for the name as a *substring* of the SAN text, and

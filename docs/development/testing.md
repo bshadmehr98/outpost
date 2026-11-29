@@ -38,6 +38,7 @@ What the unit suite covers, by file:
 | `test_infra.py` | the egress script's content; node preparation order; compose, swarm, k3s setup scripts; verify parsing |
 | `test_demo.py` | workflow generation from `servers.yml`; push commits only changed files; one package token; runner labels and install |
 | `test_checks.py`, `test_cli.py`, `test_cli_commands.py`, `test_config.py`, `test_lab.py`, `test_status.py`, `test_ui.py` | the check runner, every CLI command's wiring and the command table, config errors, the lab's generated files, the dashboard's sync logic, endpoints and same-origin guard |
+| `test_ssh.py` | the shell commands `outpost.ssh` sends, run with bash against a fake `ip` program |
 | `test_workspace.py` | the workspace folder, `AirGappedSystem` and the endpoints worked out from it |
 | `test_proxy.py` | the egress proxy: servers.yml, the tinyproxy files, the seal's one exception, the client settings, the setup order, the needs, the CLI, the checks and the report |
 | `test_docs.py` | the docs hold together: every relative link in every Markdown file resolves (outside code blocks), and every page under `docs/` is in the `mkdocs.yml` navigation, and every navigation entry exists |

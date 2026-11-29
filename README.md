@@ -124,7 +124,7 @@ outpost demo push                      # Gitea Actions builds the demo and deplo
 Setup ends with a verification table for every node:
 
 ```
-Verifying dev
+==> verifying dev
   lab-node-1: all good
     ok   gitea in /etc/hosts
     ok   gitea name restored at boot
@@ -289,7 +289,7 @@ opts in, and DNS (port 53) stays open to any resolver. [The full list](docs/arch
 | `outpost infra setup <name>` / `verify <name>` / `upgrade <name>` / `list` | configure, seal, install, verify; OS updates from Gitea |
 | `outpost check [name] --infra <name>` | smoke checks on the sealed node |
 | `outpost demo push` / `status` | deploy the demo through Gitea Actions; see the runs and what nodes serve |
-| `outpost egress <target> seal\|open\|status [--reason]` | flip the seal on Gitea, an infrastructure or one host |
+| `outpost egress <target> seal\|open\|status [--reason]` | seal, open or show the seal on Gitea, an infrastructure or one server |
 | `outpost proxy setup` / `verify` | the egress proxy for `egress_proxy` in `servers.yml`: install, seal, update the nodes, verify |
 | `outpost ui [--port 8484]` | the dashboard |
 | `outpost lab up [--small]` / `down` | throwaway servers in Docker |
@@ -328,8 +328,9 @@ other: `ghcr.io/org/app:1.4` becomes `gitea.internal/pkgs/org/app:1.4`, exactly 
 `python:3.12-slim` becomes `gitea.internal/pkgs/library/python:3.12-slim`. Docker Hub is not a
 special case; a bare `FROM python:3.12-slim` on a sealed node fails at once, on purpose.
 
-**Security updates for the OS?** Not mirrored unless you list the packages. Open egress for a
-window with a reason, run the upgrade, seal. The log keeps the record.
+**Security updates for the OS?** Mirrored only for the packages you list, in
+`needs/os-updates.yml`. Fetch, upload, then `outpost infra upgrade <name>` installs them from
+Gitea with the nodes still sealed. See [day two](docs/reference/maintenance.md).
 
 **ARM servers?** Wired through but not yet run on ARM servers: `arch: arm64` in `servers.yml`
 fetches wheels, images and binaries for aarch64. The default is amd64.
@@ -346,7 +347,7 @@ versions in lockfiles and the box is the same each time; the manifest lets you c
 Start at [docs/index.md](docs/index.md). The docs come in two tracks.
 
 **Use and understand Outpost.** The [quickstart](docs/quickstart.md); [the guide](docs/guide/01-the-problem.md),
-ten chapters from the idea to a deployed app; [how it works](docs/architecture/overview.md), with a
+ten chapters from the idea to a deployed app; [the architecture](docs/architecture/overview.md), with a
 [walkthrough](docs/architecture/walkthrough.md) of three commands through the code and a
 [code map](docs/architecture/code-map.md); the [reference](docs/reference/cli.md); the [glossary](docs/glossary.md).
 
@@ -389,7 +390,7 @@ outpost/
 tests/            unit tests with a fake SSH host and a fake Gitea speaking real HTTP
 tests/integration real Gitea container and Docker Hub; the full flow on the lab (fetch, a Gitea upgrade,
                   backup and restore, compose, swarm, k3s, the demo, a reboot, the dashboard's server side)
-docs/             the guide, how it works, the reference, and the course (docs/learn/)
+docs/             the quickstart, the guide, the architecture, the reference, the course (docs/learn/), development
 design/           why it looks like this: decisions, change records, history
 scripts/          check.sh (every gate), format.sh
 ```

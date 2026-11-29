@@ -64,8 +64,8 @@ sealed node needs to reach only Gitea, which the seal allows.
 
 ### Gitea Actions
 
-Gitea Actions reads workflows from `.gitea/workflows/` (and from `.github/workflows/`), in the same
-syntax as GitHub Actions. A minimal one:
+Gitea Actions reads workflows from `.gitea/workflows/` (or from `.github/workflows/` when there is no
+`.gitea/workflows/`), in the same syntax as GitHub Actions. A minimal one:
 
 ```yaml
 name: test
@@ -100,7 +100,8 @@ Where you get the registration token decides who may use the runner:
 
 - **instance level** (site administration): every repository on the server. Getting the token needs an
   admin.
-- **organisation level**: every repository in one organisation. Needs write access to the organisation.
+- **organisation level**: every repository in one organisation. Needs an owner of the organisation,
+  with a token that has the `write:organization` scope.
 - **repository level**: one repository.
 
 A label also carries a **mode**, in the form `name:mode`:
@@ -177,7 +178,8 @@ reinstalled Gitea) or the `.runner` file is missing. And it keeps the token off 
     )
 ```
 
-Any user can read any process's command line with `ps`; only root can read its environment. `Host.run`
+Any user can read any process's command line with `ps`. A process's environment can be read only by
+its own user and by root. `Host.run`
 sends the script on stdin (chapter [01](01-ssh.md)), so the token is on no command line anywhere.
 `test_runner_labels_and_install` in [`tests/test_demo.py`](../../tests/test_demo.py) asserts
 `not host.ran("--token")`.
@@ -271,8 +273,8 @@ Read it in order:
 
 `package_token()` makes the token once, with `PACKAGE_TOKEN_SCOPES = ["write:package", "read:repository"]`,
 keeps it in `secrets/gitea-package-token`, and makes a new one when Gitea no longer lists a token ending
-in the same eight characters (the lab was recreated). Gitea creates tokens only against the user's
-password, so this is the one call that uses `secrets/gitea-admin-password`.
+in the same eight characters (the lab was recreated). Gitea creates and lists tokens only against the
+user's password, so this is the one place that uses `secrets/gitea-admin-password`.
 
 The token Outpost itself keeps is narrow too. From `files.py`:
 
@@ -342,7 +344,8 @@ name and port in them, and they also contain `${{ gitea.sha }}`. With `str.forma
 KeyError: ' secrets'
 ```
 
-The first is silently wrong YAML for Gitea. So `_fill()` uses `str.replace` on two named placeholders:
+The first raises no error, but the step no longer holds an expression: Gitea leaves
+`${ gitea.sha }` alone and the shell gets it. So `_fill()` uses `str.replace` on two named placeholders:
 
 ```python
 def _fill(template: str, name: str, port: int) -> str:
@@ -374,8 +377,8 @@ from the admin API.
    `/var/lib/outpost-runner/.runner` on `lab-node-1` and run `outpost infra setup dev`. What does the
    log say, and why (read `install()`)?
 5. The demo's job token, `GITEA_TOKEN`, and `PACKAGE_TOKEN` are both available to every job. Which jobs
-   need which? Sketch how you would keep `PACKAGE_TOKEN` out of the deploy jobs, and what Gitea feature
-   (environments, or a secret per workflow) you would need.
+   need which? Sketch how you would keep `PACKAGE_TOKEN` out of the deploy jobs. GitHub has
+   *environments* for this; does your Gitea version? (See the comparison page in Further reading.)
 
 ## Further reading
 

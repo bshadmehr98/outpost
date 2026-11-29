@@ -107,7 +107,7 @@ at one hook, lower priorities run first. These numbers are from the kernel's
 | 100 | `nat` (source) | INPUT, POSTROUTING | rewrite source addresses (masquerade) |
 
 `iptables -t TABLE` picks the table; without `-t` it is `filter`. The man page says of `security`:
-"It is called after the filter table, allowing any Discretionary Access Control (DAC) rules in the
+"The security table is called after the filter table, allowing any Discretionary Access Control (DAC) rules in the
 filter table to take effect before MAC rules." That sentence is the whole reason the seal has a
 second copy.
 
@@ -125,7 +125,8 @@ iptables -A OUTPUT -p tcp --dport 443 -d 10.0.0.5 -j ACCEPT
 The kernel walks the chain from the top. The first rule whose matches all hold decides, through its
 target:
 
-- `ACCEPT`: stop walking *this chain of this table*; the packet goes on.
+- `ACCEPT`: stop walking *this table at this hook* (the chain, and any chain that jumped to it); the
+  packet goes on.
 - `DROP`: throw the packet away, silently. Final.
 - `REJECT`: throw it away and tell the sender (below). Final.
 - `RETURN`: leave the current chain, and carry on in the chain that jumped here, after the jump.
@@ -153,7 +154,7 @@ iptables -L CHAIN -v -n         # list with packet counters, no name lookups
 
 ### `ACCEPT` is not the end
 
-This is the subtle part, and the seal depends on it. `ACCEPT` ends the walk of one chain in one table.
+This is the subtle part, and the seal depends on it. `ACCEPT` ends the walk of one table at one hook.
 The packet then continues to the next table at the same hook, and on to the next hooks. Only `DROP`
 and `REJECT` are final.
 
@@ -286,6 +287,8 @@ def install_seal(host: Host, gitea_ip: str, allow: list[str], proxy_user: str | 
     host.write(SCRIPT_PATH, seal_script(gitea_ip, allow, proxy_user), mode="0755")
     host.write(UNIT_PATH, UNIT)
     host.run(ENABLE_AT_BOOT, raise_on_failure=True)
+    if not proxy_user:
+        host.run(REMOVE_PROXY_EXCEPTION_IF_ANY, raise_on_failure=True)
 ```
 
 and `seal_host`, `open_host` and `seal_status` run `/usr/local/sbin/outpost-egress seal|open|status`.
@@ -310,7 +313,8 @@ command -v ip6tables >/dev/null 2>&1 && TOOLS="iptables ip6tables"
 ```
 
 `set -e`: stop at the first failing command. `ALLOW` is `PRIVATE_NETS` followed by the
-infrastructure's `allow:` list and the other nodes, with repeats removed (chapter 06). `TOOLS` is
+infrastructure's `allow:` list, the addresses of its nodes (when it has more than one) and the egress
+proxy's address (when it has its own server), with repeats removed (chapter 06). `TOOLS` is
 IPv4 always, plus IPv6 when `ip6tables` exists.
 
 ```bash
@@ -512,7 +516,8 @@ there is no moment without a seal".
 node with an egress proxy. The last one checks that the server runs a script with the `security`
 copy, which is why `egress.py`'s docstring says to keep that text stable. On the proxy host,
 [`infra/proxy/verify.py`](../../outpost/infra/proxy/verify.py) adds "proxy exception only for its own
-user": both owner rules exist in both tables, and `OUTPOST-OUT` has exactly two `RETURN`s.
+user": the owner rule for port 443 exists in both tables, and `OUTPOST-OUT` in `filter` has exactly
+two `RETURN`s.
 
 What the seal does not do is in [the seal's architecture page](../architecture/egress.md): it does
 not touch inbound traffic, it does not inspect content, and root on the node can remove it (the log
@@ -583,7 +588,8 @@ outpost check hello-k3s --infra k8s       # from the laptop: runs a pod that mus
 
 ## What went wrong here
 
-All from "What we learned" in [design/decisions.md](../../design/decisions.md).
+From [design/decisions.md](../../design/decisions.md): the first three are in "What we learned", the
+last is the decision "A host process, not a container".
 
 **k3s pods could reach the internet while the host could not.** The first seal hooked only `OUTPUT`
 (the host) and `DOCKER-USER` (Docker's hook). A pod's traffic is *routed*: it passes `FORWARD`, where
@@ -594,8 +600,9 @@ needs an egress test from inside it.
 **Being first in `FORWARD` cannot be promised.** With the `FORWARD` hook, a fresh node still leaked.
 k3s starts after the seal, and kube-router, kube-proxy and flannel each insert at the top of the chain,
 kube-router with a rule that accepts all policy-compliant pod traffic, which with no policies is all
-of it. The lab had passed only because it was re-sealed with k3s already running. Fix two: the same chain again in the `security` table, which the kernel
-evaluates after `filter` and which nothing else writes to. `REJECT` is not allowed there, so it drops.
+of it. The lab had passed only because it was re-sealed with k3s already running. Fix two: the same chain
+again in the `security` table, which the kernel evaluates after `filter` and which nothing else
+writes to. `REJECT` is not allowed there, so it drops.
 Lesson: never rely on rule order in a chain other software edits; use a hook it does not use.
 
 **A 1-second readiness probe against a health check that measures the internet.** Fix two changed
@@ -626,7 +633,8 @@ edit ("A host process, not a container" in the decisions).
    [`tests/test_infra.py`](../../tests/test_infra.py), and run the proxy tests in
    [`tests/test_proxy.py`](../../tests/test_proxy.py) too: the proxy host's `status` is separate.
 4. **No `ip6tables`.** Read the line that sets `TOOLS`. What happens on a server that has IPv6
-   connectivity and no `ip6tables` program? Write a verification that fails in that case, and a test for its command in `tests/test_infra.py`.
+   connectivity and no `ip6tables` program? Write a verification that fails in that case, and a test
+   for its command in `tests/test_infra.py`.
 5. **Try the backstop on k3s.** On `lab-k3s`, remove only the `security` hook
    (`iptables -t security -D FORWARD -j OUTPOST`), and run `outpost check hello-k3s --infra k8s`. Does
    the pod print `LEAK` or `SEALED`? Read `iptables -S FORWARD` to explain why. Then put the seal back

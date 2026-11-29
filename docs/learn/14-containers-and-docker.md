@@ -59,7 +59,8 @@ That is most of a container already. `lsns` lists the namespaces on a machine, a
 
 **cgroups** (control groups) decide how much a process may *use*. A cgroup is a folder under
 `/sys/fs/cgroup`; the processes listed in it share its limits (memory, CPU, number of processes, I/O)
-and its accounting. `docker run --memory 256m` writes `256M` into the container's `memory.max` file.
+and its accounting. With cgroup v2, `docker run --memory 256m` writes `268435456` (256 MiB, in
+bytes) into the container's `memory.max` file.
 `cat /proc/<pid>/cgroup` tells you which cgroup a process belongs to. Namespaces hide things; cgroups
 ration things. Neither one alone is a container.
 
@@ -144,8 +145,8 @@ To make this work, `dockerd` writes iptables rules when it starts:
   `DNAT` rules for published ports (`-p 8000:8000`) that rewrite the destination to the container;
 - in the `filter` table, its own chains (`DOCKER`, and others whose names start with `DOCKER-`) and
   jumps to them at the top of `FORWARD`;
-- one chain it creates but never fills: **`DOCKER-USER`**. Docker jumps to it before its own rules and
-  promises to leave its contents alone. It is the documented place for your own rules about container
+- one chain it creates and leaves to you: **`DOCKER-USER`**. Docker jumps to it before its own rules
+  and promises to leave your rules in it alone. It is the documented place for your own rules about container
   traffic.
 
 So any firewall that wants to control containers must deal with rules that Docker inserts at the top
@@ -293,9 +294,9 @@ and forwards anything else to the node's usual resolvers. It binds to the node's
 Compose network is: `127.0.0.11` (Docker's embedded DNS) → node IP (CoreDNS) → `/etc/hosts`.
 
 Why not just add the name to each container (`--add-host`, `extra_hosts:`)? Because every Compose
-file, stack file and build would have to carry it. And the name matters: Gitea's certificate is for
-`gitea.lab`, so TLS to the bare IP fails. [decisions](../../design/decisions.md) ("CoreDNS on every
-node") records the choice.
+file, stack file and build would have to carry it. And the name matters: every client file and image
+name says `gitea.lab`, and pip refuses HTTPS to a bare IP, so the address alone is not enough.
+[decisions](../../design/decisions.md) ("CoreDNS on every node") records the choice.
 
 ### The seal and Docker's chains
 
@@ -371,9 +372,9 @@ only; further down the file says `ARG GITEA` again to use the value inside the s
         ),
 ```
 
-and `compose plugin`, `buildx plugin`, `docker trusts and reaches gitea registry`
-(`registry_verification`: the CA is in `certs.d` and `https://<gitea>/v2/` answers 200 or 401) and
-`container egress hooked` (`iptables -C DOCKER-USER -j OUTPOST`). The version check asks the daemon,
+and `compose at pinned version`, `compose plugin`, `buildx plugin`, `docker trusts and reaches gitea
+registry` (`registry_verification`: the CA is in `certs.d` and `https://<gitea>/v2/` answers 200 or
+401) and `container egress hooked` (`iptables -C DOCKER-USER -j OUTPOST`). The version check asks the daemon,
 not the client.
 
 ### The lab: containers that pretend to be machines

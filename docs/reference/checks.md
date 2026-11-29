@@ -56,7 +56,9 @@ ConfigMap with `envFrom`. They use Python rather than Alpine because busybox `wg
 run on every node, each of which must exit 0. Besides the configuration and seal checks (Gitea in
 `/etc/hosts` and the unit that restores it at boot, trusted TLS, pip and npm pointing at Gitea, `package sources are gitea only` and
 `package index updates offline` for whichever of apt, apk or dnf the node has, `egress sealed`, `public internet
-rejected`, `routed traffic sealed too`, `egress seal survives reboot`, and with an egress proxy
+rejected`, `routed traffic sealed too (containers, pods)`, `egress seal survives reboot`, and with an egress proxy
 `proxy settings for programs that opt in`, `proxy reachable` and `proxy refuses unknown names`) it checks for drift:
-Docker, Compose, k3s, CoreDNS and the runner at the pinned versions, the egress script being the
-current one, and `/etc/pip.conf` unchanged. A verified node is therefore also an unchanged node.
+Docker, Compose, k3s, CoreDNS and the runner at the pinned versions, `egress script is the
+current one`, and `pip.conf unchanged`. A verified node is therefore also an unchanged node. The
+full list, by name, is in [chapter 7 of the guide](../guide/07-nodes.md#verify); the code is
+`outpost/infra/verify.py` and each type's `verifications()`.

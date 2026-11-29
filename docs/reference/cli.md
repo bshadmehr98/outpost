@@ -15,15 +15,15 @@ another one. `outpost <command> --help` prints the options; `outpost --version` 
 | `outpost gitea restore <archive>` | put a backup back on the Gitea server, keeping the current data aside | ssh |
 | `outpost upload [source ...]` | push a box folder or `tar.xz` files (default: `box/`) into Gitea; build the config image | ssh |
 | `outpost infra setup <name>` | prepare, seal, install the runtime and the runner on the nodes; verify | ssh |
-| `outpost infra verify <name>` | re-run the checks only, print the table | ssh |
+| `outpost infra verify <name>` | run the verifications only (they change nothing), print the table, write `state/verify-<name>.json` | ssh |
 | `outpost infra upgrade <name>` | `apt-get upgrade`, `apk upgrade` or `dnf upgrade` on every node (by its family), answered by Gitea; see [maintenance](maintenance.md) | ssh |
 | `outpost infra list` | infrastructures in `servers.yml`: type, nodes and the last verify result | nothing |
-| `outpost check [name] --infra <name>` | run the smoke checks (or one) on the infrastructure's first node; checks that need the egress proxy are skipped without one | ssh |
+| `outpost check [name] --infra <name>` | run the smoke checks (or the one named) on the infrastructure's first node; writes `state/check-<infra>.json`; checks that need the egress proxy are skipped without one | ssh |
 | `outpost demo push` | write the workflow, create the repo and secret, commit `demo/`; Actions deploys | ssh |
 | `outpost demo status` | workflow runs and jobs, and what each node serves; writes `state/demo-status.json` | ssh |
-| `outpost egress <target> seal\|open\|status [--reason]` | flip or show the seal on `gitea`, an infrastructure, or an SSH alias; on the proxy host the seal keeps the proxy's exception | ssh |
+| `outpost egress <target> seal\|open\|status [--reason]` | seal, open or show the seal on `gitea`, every node of an infrastructure, or one server by its SSH alias; `--reason` goes into the server's egress log; on the proxy host the seal keeps the proxy's exception | ssh |
 | `outpost proxy setup` | with `egress_proxy` in `servers.yml`: install tinyproxy from Gitea on the proxy host, write the allow list, run it as `outpost-proxy`, seal the host with the one exception for that user; bring already set-up nodes up to date (proxy settings, the k3s ConfigMap); verify; writes `state/proxy.json`. See [named exceptions](../architecture/proxy.md) | ssh |
-| `outpost proxy verify` | the proxy checks only: service, package from Gitea, allow list, seal and exception, an allowed name reached, another refused with 403 | ssh |
+| `outpost proxy verify` | the egress proxy's verifications only: service, package from Gitea, allow list, seal and exception, an allowed name reached, another refused with 403 | ssh |
 | `outpost ui [--port 8484]` | the dashboard on 127.0.0.1, opened in your browser | nothing |
 | `outpost lab up [--small]` / `down` | throwaway servers in Docker; `up` writes `servers.yml` and `lab/ssh_config` for them, `--small` skips the k3s server; `down` removes them and keeps those files | Docker |
 | `outpost hosts [--refresh]` | what every server runs: OS, seal, versions, workloads, from `state/hosts/`; `--refresh` (or an empty cache) asks over SSH | ssh for `--refresh` |

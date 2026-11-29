@@ -52,19 +52,20 @@ that is consistent for *all* of its data.
 ### Stop, archive, start, and always start again
 
 "Stop the service, archive, start it" has one dangerous failure: the archive step fails, the script
-stops, and the service stays down. A shell **trap** runs a command when the shell exits, however it
-exits:
+stops, and the service stays down. A shell **trap** on `EXIT` runs a command when the shell exits,
+however it exits: at the end, at an error, or on a signal such as `SIGTERM`. Only `kill -9` (`SIGKILL`),
+which no program can catch, skips it:
 
 ```bash
 set -euo pipefail
-trap 'systemctl start gitea' EXIT   # runs on success, on an error that set -e stops at, on exit
+trap 'systemctl start gitea' EXIT   # runs on success, and on an error that set -e stops at
 systemctl stop gitea
 tar -C / -cf - var/lib/gitea/data etc/gitea | gzip -1 > /var/tmp/backup.tar.gz
 ```
 
-With `set -e` a failing `tar` ends the script, and the trap starts Gitea anyway. With `pipefail` a
-failing `tar` on the left of the pipe fails the pipeline, even though `gzip` succeeded (chapter
-[02](02-shell-scripts.md)). `gzip -1` is the fastest compression level: the pause is what matters.
+With `pipefail`, a failing `tar` on the left of the pipe fails the whole pipeline, even though `gzip`
+succeeded (chapter [02](02-shell-scripts.md)). With `set -e`, that failure ends the script, and the trap
+starts Gitea anyway. `gzip -1` is the fastest compression level: the pause is what matters.
 
 ### Restore as a swap
 
@@ -98,14 +99,15 @@ like the old one. And record when you asked, because a fact goes stale.
 ### OS updates without the internet
 
 A sealed server cannot reach its distribution's archive. Its security updates must come the same way as
-everything else: fetched outside, carried in, served from inside. A full distribution mirror is tens of
-gigabytes; the packages that face the network or hold trust (OpenSSL, the C library, ssh, sudo, CA
+everything else: fetched outside, carried in, served from inside. A full distribution mirror is tens
+to hundreds of gigabytes; the packages that face the network or hold trust (OpenSSL, the C library, ssh, sudo, CA
 certificates) are a few hundred megabytes. The upgrade then runs the distribution's own tool, pointed at
 the inside server, so the dependency rules are the distribution's.
 
 Some updates only take effect after a restart: a new kernel, a new C library that running processes
-still have mapped. Debian and Ubuntu write `/var/run/reboot-required`; on the RHEL family
-`needs-restarting -r` (from `dnf-utils`) answers the same question.
+still have mapped. Ubuntu writes `/var/run/reboot-required` when an update needs a reboot (on Debian,
+only some packages do); on the RHEL family `needs-restarting -r` (from `dnf-utils`) answers the same
+question.
 
 ### Rotating a certificate authority
 
@@ -261,7 +263,7 @@ distro's package), so it never drifts. Look at how `FACTS_SCRIPT` reads Docker's
 
 [`hosts/cache.py`](../../outpost/hosts/cache.py) writes each answer to `state/hosts/<alias>.json`
 with a `seen` time, and `cached_facts` reads them back without any ssh. `gitea setup`, `infra setup`,
-`infra verify` and `infra upgrade` record the hosts they touch; `outpost hosts --refresh` asks every
+`infra verify`, `infra upgrade`, `proxy setup` and `proxy verify` record the hosts they touch; `outpost hosts --refresh` asks every
 server again.
 
 ### OS upgrades from Gitea: `infra/upgrade.py`
@@ -280,7 +282,7 @@ case " ${ID:-} ${ID_LIKE:-} " in
 and so on for dnf and apt. `${ID_LIKE:-}` matters: `Host.run` turns on `set -u`, and Debian and Alpine
 have no `ID_LIKE`. The script runs the distribution's own tool, so the seal stays on throughout: the
 node's package sources already point at Gitea (chapter [12](12-package-managers.md)). After each node
-it prints `REBOOT-REQUIRED` if the distribution says so, and `_upgrade_node` turns that into a sentence.
+it prints `REBOOT-REQUIRED` if apt's or dnf's check says so, and `_upgrade_node` turns that into a sentence.
 A node fails if the script failed or its output contains one of the error markers of apt, apk or
 dnf (`E:`, `ERROR:`, `Error:`). The packages to keep current are a needs file; the workspace template ships
 `needs/os-updates.yml.example`.
@@ -313,8 +315,9 @@ their infrastructure is set up again. Rotation is a maintenance window, not a ba
 ```
 
 OK means: no reachable server is open, every verification passed, no deployed demo reports internet
-access, and at least one infrastructure was verified. Each table on the page carries the time its state
-file was written, so a reader sees how old each piece of evidence is.
+access, and at least one infrastructure was verified. The page shows when each verification and
+smoke check ran and when each server was last asked, so a reader sees how old each piece of evidence
+is.
 
 ## Try it
 

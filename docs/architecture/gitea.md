@@ -26,12 +26,16 @@ configuration and service, admin user and token, organisation, seal. What ends u
 | `/etc/hosts`, `/usr/local/sbin/outpost-hosts`, `outpost-hosts.service` | the Gitea name for the server's own address, put back at every boot |
 | `/usr/local/sbin/outpost-egress`, `outpost-egress.service` | the seal, applied last ([egress](egress.md)); it allows `gitea.allow` from `servers.yml` |
 
-With an [egress proxy](proxy.md) on the Gitea host (the default), `outpost proxy setup` adds
-tinyproxy from Gitea's own Debian or RPM registry (the Gitea host gets the same apt or dnf source
-that nodes have, pointing at itself, with the CA in `/etc/outpost/ca.crt`, and its stock sources are
-parked), `/etc/tinyproxy/tinyproxy.conf`,
-`/usr/share/tinyproxy/outpost.allow`, `outpost-proxy.service` running as user `outpost-proxy`,
-`/var/log/tinyproxy/tinyproxy.log`, and the one exception in the seal: that user may open TCP 443 and 80.
+With an [egress proxy](proxy.md) on the Gitea server (the default), `outpost proxy setup` adds:
+
+- tinyproxy, from Gitea's own Debian or RPM registry. The Gitea server gets the same apt or dnf
+  source that nodes have, pointing at itself, with the CA in `/etc/outpost/ca.crt`, and its stock
+  sources are parked;
+- `/etc/tinyproxy/tinyproxy.conf`, `/usr/share/tinyproxy/outpost.allow`, and
+  `outpost-proxy.service` running as user `outpost-proxy`, which logs to
+  `/var/log/tinyproxy/tinyproxy.log`;
+- the one exception in the seal: that user may open TCP 443 and 80.
+
 `gitea setup` keeps the exception when `state/proxy.json` says the proxy runs here.
 
 On the laptop: `pki/ca.crt` and `pki/gitea.crt` (public), `secrets/ca.key`, `secrets/gitea.key`,
@@ -114,9 +118,9 @@ otherwise warn on every `apk` call.
 `outpost/gitea/connect.py` opens an SSH tunnel to the Gitea server's port 443 and sends HTTPS
 requests to `127.0.0.1:<port>` with `Host: gitea.lab`, Basic auth with `secrets/gitea-token`, and
 the CA from `pki/`. The chain is checked against the CA; the host name is not, because the tunnel
-already reached the right server. Nothing on the
-laptop needs to resolve or route to the Gitea name; wherever `ssh gitea-1` works, the API works.
-The client (`outpost/gitea/client.py`) is a thin wrapper over `urllib`: one method per API call.
+already reached the right server. Nothing on the laptop needs to resolve or route to the Gitea
+name; wherever `ssh gitea-1` works, the API works. The client (`outpost/gitea/client.py`) is a
+thin wrapper over `Http` (`outpost/http.py`, itself over `urllib`): one method per API call.
 The registries are `client.packages` (`outpost/gitea/packages.py`): `upload_pypi`, `upload_npm`,
 `upload_debian`, `upload_alpine`, `upload_rpm` and `upload_generic` each return whether the file
 was uploaded or already existed, and `push_image` says whether Gitea got anything new (a blob, or a

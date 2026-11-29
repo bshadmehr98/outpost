@@ -30,8 +30,8 @@ nearly all of that kind.
 A **shell** is the program that reads command lines and runs them: it splits the line into words,
 expands variables, sets up redirections, starts the programs and waits for them. `bash` is the shell
 on almost every Linux server; `sh` is a smaller standard one (on Debian and Ubuntu it is `dash`, on
-Alpine it is busybox), which lacks some bash features used below, such as `pipefail`, `PIPESTATUS`
-and `<<<`.
+Alpine it is busybox), which lacks some bash features used below, such as `PIPESTATUS` and `<<<`.
+`pipefail` joined the POSIX standard only in 2024, so not every `sh` has it either.
 
 There are three ways to give bash a script:
 
@@ -87,8 +87,8 @@ bash -c 'set -e; f() { false; echo "still running"; }; f || true'
 
 It prints `still running`. `f || true` is a tested position, so `false` inside `f` stops nothing.
 
-Two tools for when you need the value of `-u` without the stop: `${X:-}` gives an empty string when
-`X` is unset, and `${X:-default}` gives `default`.
+For a variable that may rightly be unset, two forms keep `set -u` from stopping the script:
+`${X:-}` gives an empty string when `X` is unset, and `${X:-default}` gives `default`.
 
 ### Pipelines
 
@@ -130,8 +130,9 @@ runs anything. Quotes control that:
 
 When a program builds a command line for a shell, it must quote every value it puts in, or a value
 with a space, a quote or `$(...)` changes the command. In Python, `shlex.quote(value)` returns the
-value as one safe shell word: it wraps it in single quotes and writes each `'` inside as `'"'"'`.
-That is how Outpost writes values into scripts.
+value as one safe shell word: it wraps it in single quotes and writes each `'` inside as `'"'"'`
+(a value made only of safe characters, such as `abc`, it leaves as it is). That is how Outpost writes
+values into scripts.
 
 ### Redirections, groups and here-documents
 
@@ -215,8 +216,10 @@ From [`verify.py`](../../outpost/infra/verify.py):
         )
 ```
 
-Read it from the inside out. `( {command} )` runs the verification in a subshell, so an `exit` in it
-ends only the subshell. `2>&1` merges its errors into its output, and `out=$(...)` keeps all of it.
+Read it from the inside out. `( {command} )` groups the whole verification, which may be several
+commands joined with `;`, `&&` or `|`, so that `2>&1` merges the errors of all of them into the
+output, not only the last one's. `out=$(...)` keeps all of it. Command substitution runs in a
+subshell of its own, so an `exit` in a verification ends only that subshell, not the script.
 `rc=$?` saves the status *immediately*, before any other command overwrites `$?`. Then one line is
 printed, `CHECK|name|OK|last line of output`, which Python reads back with `parse_verifications`.
 
@@ -426,9 +429,11 @@ of the demo uses plain `str.replace` because `${{ secrets.X }}` and Python's `.f
    in `test_compose_setup_configures_node_then_installs_docker_from_gitea` in
    [`tests/test_infra.py`](../../tests/test_infra.py). Bonus: the `.` in `gitea.lab` is a regex
    wildcard. Does it matter here?
-4. **Why the subshell?** In `verification_script`, remove the inner `( ... )` around `{command}` and
-   write a test in [`tests/test_infra.py`](../../tests/test_infra.py) with two verifications, the first
-   being `exit 0`. What happens to the second one, with and without the subshell?
+4. **Why the inner group?** In `verification_script`, remove the inner `( ... )` around `{command}`
+   and write a test in [`tests/test_infra.py`](../../tests/test_infra.py) that runs the script with
+   `run_like_host_run` and two verifications: `echo 'the reason' >&2; false`, then `exit 0`. Which
+   detail does `parse_verifications` give the first one, with and without the group? Does the
+   `exit 0` stop the script in either case, and why not?
 5. **SIGPIPE by hand.** Find another `| head` or `| grep -q` in a script under `outpost/` that runs
    under `pipefail` (`grep -rn "| head -1" outpost`). For each, decide whether the writer can write
    after the reader exits. Which are safe, and why?

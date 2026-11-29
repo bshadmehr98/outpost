@@ -292,8 +292,9 @@ pytestmark = [
 
 [`ci.yml`](../../.github/workflows/ci.yml) has three jobs:
 
-- `unit`, on every push and pull request, for Python 3.11, 3.12 and 3.13: `ruff check`,
-  `scripts/format.sh --check`, `pyright`, `pytest -q`.
+- `unit`, on every push and pull request, for Python 3.11, 3.12 and 3.13: it runs
+  [`scripts/check.sh`](../../scripts/check.sh), which is `scripts/format.sh --check`, `ruff check`,
+  `pyright` and `pytest -q` (the docs tests included), in that order.
 - `package`: builds the wheel, installs it, runs `outpost --version` and `outpost init`, and checks a
   template file landed. That catches a file missing from `package-data`, which no test run from the
   source tree can see.
@@ -312,9 +313,11 @@ pytestmark = [
 [`docs/development/testing.md`](../development/testing.md) has the full table. In short:
 `test_needs.py`, `test_lockfiles.py`, `test_projects.py` (what goes into the box);
 `test_fetch.py`, `test_oci.py`, `test_box.py`, `test_http.py` (getting it); `test_gitea_client.py`,
-`test_gitea_setup.py` (Gitea); `test_infra.py`, `test_proxy.py` (nodes and the egress proxy);
-`test_day_two.py` (backup, restore, upgrade, facts, the report); `test_ui.py`, `test_status.py` (the
-dashboard); `test_cli.py`, `test_cli_commands.py`, `test_config.py`, `test_workspace.py`, `test_lab.py`.
+`test_gitea_setup.py` (Gitea); `test_ssh.py` (the ssh layer); `test_infra.py`, `test_distros.py`,
+`test_proxy.py` (nodes and the egress proxy); `test_checks.py`, `test_demo.py` (smoke checks, the demo
+and its runner); `test_day_two.py` (backup, restore, upgrade, facts, the report); `test_ui.py`,
+`test_status.py` (the dashboard); `test_cli.py`, `test_cli_commands.py`, `test_config.py`,
+`test_workspace.py`, `test_lab.py`.
 
 And one that tests the docs: [`tests/test_docs.py`](../../tests/test_docs.py) finds every Markdown
 file, removes code blocks, and checks that every relative link points at a file that exists, so moving a
@@ -345,7 +348,7 @@ docker restart lab-node-1                                       # a "reboot"
 ssh -F lab/ssh_config lab-node-1 systemctl list-units --type=service --state=running
 ```
 
-To run the whole flow (Docker, internet, about half an hour):
+To run the whole flow (Docker, internet, and a long wait: CI gives it up to 45 minutes):
 
 ```
 OUTPOST_INTEGRATION=1 OUTPOST_KEEP_RIG=1 .venv/bin/python -m pytest -q tests/integration -x

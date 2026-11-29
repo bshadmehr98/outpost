@@ -45,14 +45,14 @@ In words:
 4. **Service.** A systemd unit runs Gitea as the unprivileged user `git` with only the
    capability to bind port 443. Outpost waits until the API answers.
 5. **Admin user and token.** `gitea admin user create` makes the `outpost` user with a random
-   password, stored in `secrets/gitea-admin-password` so you can log in to the web UI. An API
+   password, stored in `secrets/gitea-admin-password` so you can log in to Gitea's web interface. An API
    token is generated for Outpost's own use and stored in `secrets/gitea-token`. It may write
    packages, repositories and organisations, but it is not an admin token, so a stolen copy
    cannot take over the server.
    If a later run finds that this Gitea does not accept the stored token, because the server
    was reinstalled or the lab recreated, it makes a new one.
 6. **The organisation.** Through the API, Outpost creates the organisation `pkgs` (the `org`
-   in `servers.yml`), which will own the pip, npm, apt and file packages.
+   in `servers.yml`), which will own everything Outpost uploads: packages, files and images.
 7. **The seal.** Finally the egress script is installed and run: from now on this server
    rejects every outbound connection except replies, DNS, private networks and what you list
    under `allow`. The server was sealed *after* everything it needed arrived from the box, and
@@ -79,7 +79,7 @@ cat /var/log/outpost-egress.log             # who sealed or opened, when, why
 exit
 ```
 
-The web UI is at `https://172.31.252.10`. Your browser will warn about the private CA unless
+Gitea's web interface is at `https://172.31.252.10`. Your browser will warn about the private CA unless
 you import `pki/ca.crt`. Log in as `outpost` with the password in `secrets/gitea-admin-password`.
 The [Gitea page](../architecture/gitea.md) explains the registries and the token model.
 

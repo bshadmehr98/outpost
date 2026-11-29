@@ -230,7 +230,7 @@ For Gitea, [`gitea/packages.py`](../../outpost/gitea/packages.py) passes `token_
 
 Gitea's challenge names a realm at Gitea's public URL, `https://gitea.internal/v2/token`. The laptop
 reaches Gitea only through the ssh tunnel, at `https://127.0.0.1:<port>`, and may not resolve the
-public name at all ([chapter 10](10-tls-and-pki.md)). So the token is fetched from the tunnel's
+public name at all ([chapter 09](09-http-and-proxies.md)). So the token is fetched from the tunnel's
 address instead of the realm.
 
 ### Pushing
@@ -326,7 +326,8 @@ And the token dance by hand, against Docker Hub:
 curl -sI https://registry-1.docker.io/v2/library/alpine/manifests/3.20 | grep -i www-authenticate
 TOKEN=$(curl -s "https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/alpine:pull" \
   | python -c "import json,sys; print(json.load(sys.stdin)['token'])")
-curl -s -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.oci.image.index.v1+json" \
+curl -s -H "Authorization: Bearer $TOKEN" \
+  -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json" \
   https://registry-1.docker.io/v2/library/alpine/manifests/3.20 | python -m json.tool | head -30
 ```
 
@@ -342,8 +343,11 @@ docker pull gitea.lab/pkgs/library/alpine:3.20       # from Gitea
 docker pull alpine:3.20                              # Docker Hub: refused by the seal
 ```
 
-The `RootFS.Layers` value is the `diff_id`: compare it with `digest_of(layer_tar)` from the config
-blob you built above, and with the compressed digest in the manifest.
+The `RootFS.Layers` value is the layer's `diff_id`: the sha256 of the *uncompressed* tar, the same
+number `build_layout` writes into the config as `digest_of(layer_tar)`. The layer's digest in the
+image's manifest is a different number, because it names the compressed blob. You saw both in the
+`/tmp/img-a` image you built above: the `diff_ids` in its config blob, and the layer digest in its
+manifest.
 
 ## What went wrong here
 

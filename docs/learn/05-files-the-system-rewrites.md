@@ -55,14 +55,16 @@ line, with any number of names after it, separated by spaces or tabs.
 Most programs look names up through the C library, which reads `/etc/hosts` before asking DNS (the
 order is set in `/etc/nsswitch.conf`; chapter [07](07-dns.md) has the details). So a line here is the
 simplest way to give a name to an address on one machine. Outpost uses it for the Gitea name, because
-the air-gapped system has no DNS server of its own.
+the air-gapped system has no DNS server that every machine asks. (The CoreDNS on each node answers
+containers, from this same file; chapter [07](07-dns.md).)
 
 ### cloud-init
 
 Cloud images (the Ubuntu, Debian or Rocky images a VPS provider boots) contain **cloud-init**, a
 program that configures the machine at boot from data the provider supplies: the hostname, the ssh
 keys, users, packages, scripts. It runs as several systemd services, in stages (`cloud-init-local`,
-`cloud-init`, `cloud-config`, `cloud-final`). Some of its modules run once per instance, some at every
+`cloud-init`, `cloud-config`, `cloud-final`; recent releases call the second one
+`cloud-init-network`). Some of its modules run once per instance, some at every
 boot.
 
 One of them is `manage_etc_hosts`. When it is `true`, cloud-init regenerates `/etc/hosts` at every boot
@@ -102,11 +104,12 @@ A bind-mounted file is a **mount point**, and the kernel refuses to rename anyth
 $ findmnt /etc/hosts
 TARGET     SOURCE                                                   FSTYPE OPTIONS
 /etc/hosts /dev/nvme0n1p2[/var/lib/docker/containers/7a06.../hosts] ext4   rw,noatime
-$ mv /tmp/h /etc/hosts
-mv: cannot move '/tmp/h' to '/etc/hosts': Device or resource busy
+$ cp /etc/hosts /etc/hosts.new
+$ mv /etc/hosts.new /etc/hosts
+mv: cannot move '/etc/hosts.new' to '/etc/hosts': Device or resource busy
 $ sed -i 's/^#//' /etc/hosts
 sed: cannot rename /etc/sedq5KXwE: Device or resource busy
-$ cat /tmp/h > /etc/hosts      # works: same inode, written in place
+$ cat /etc/hosts.new > /etc/hosts      # works: same inode, written in place
 ```
 
 So for a file that may be a bind mount, write in place, and accept the brief half-written moment.
@@ -303,7 +306,7 @@ On the lab, from the workspace folder.
 `/etc/hosts` is a bind mount, and what that means for writing:
 
 ```
-ssh -F lab/ssh_config lab-node-1 'findmnt /etc/hosts; cp /etc/hosts /tmp/h; mv /tmp/h /etc/hosts; sed -i "s/^#//" /etc/hosts; cat /tmp/h > /etc/hosts && echo "written in place"'
+ssh -F lab/ssh_config lab-node-1 'findmnt /etc/hosts; cp /etc/hosts /etc/hosts.new; mv /etc/hosts.new /etc/hosts; sed -i "s/^#//" /etc/hosts; cat /etc/hosts.new > /etc/hosts && rm /etc/hosts.new && echo "written in place"'
 ```
 
 Docker regenerates it. After `outpost gitea setup` and `outpost infra setup dev`, look at the Gitea
@@ -391,7 +394,8 @@ names on `NO_PROXY` should not overlap, however harmless it looks." Chapter
    (its `noProxy` does not start with the Gitea name) is not removed.
 4. **Who reads what.** On a lab node set up with an egress proxy, find out which of these see
    `HTTPS_PROXY`: an interactive ssh login, `ssh lab-node-1 env`, a `systemd-run --wait -p
-   StandardOutput=journal env` unit, `docker run --rm alpine:3.20 env` (with images uploaded), and a
+   StandardOutput=journal env` unit, `docker run --rm gitea.lab/pkgs/library/alpine:3.20 env` (with
+   `alpine:3.20` in your needs and uploaded; a bare Docker Hub name fails on a sealed node), and a
    Compose service with `env_file: /etc/outpost/proxy.env`. Compare with the table in "The idea".
 5. **Find the other writers.** On a real cloud server (not the lab), read the first lines of
    `/etc/hosts` and `/etc/resolv.conf`, `grep -r manage_etc_hosts /etc/cloud/`, and `ls -l

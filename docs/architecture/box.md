@@ -44,11 +44,12 @@ costs nothing. Only OS packages (below) need Docker.
 
 ## Wheels for another machine
 
-`fetch` runs `pip download` against the `pypi` mirror of `mirrors.yml`, with `--only-binary=:all:`,
-the Python version from the needs file and the manylinux platform tags for the CPU type, so the laptop's own Python and OS do not matter. pip resolves
-dependencies against those constraints and downloads the whole set. When that fails, each spec
-is tried alone, and a package with no wheel falls back to an sdist (built on the node at install time), which is fetched without its
-dependencies, so lockfiles remain the honest source.
+`fetch` runs `pip download` against the `pypi` mirror of `mirrors.yml`, with
+`--only-binary=:all:`, the Python version from the needs file and the manylinux platform tags for
+the CPU type, so the laptop's own Python and OS do not matter. pip resolves dependencies against
+those constraints and downloads the whole set. When that fails, each spec is tried alone. A
+package with no wheel falls back to an sdist (built on the node at install time), fetched without
+its dependencies, so the lockfile stays the honest source of what gets installed.
 
 ## OS packages inside a container
 
@@ -61,8 +62,8 @@ package in it, including the ones the container already has. The result installs
 image, a full image or a host, because nothing is assumed to be present.
 
 Alpine and the RHEL family work the same way with their own tools: an `alpine:3.20` container
-writes `/etc/apk/repositories` (`main` and `community`) from `mirrors.yml`, runs `apk update` and `apk fetch --recursive
--o /out`; a `rockylinux:9` (`almalinux:9`, `fedora:40`, `quay.io/centos/centos:stream9`)
+writes `/etc/apk/repositories` (`main` and `community`) from `mirrors.yml`, runs `apk update`
+and `apk fetch --recursive -o /out`; a `rockylinux:9` (`almalinux:9`, `fedora:40`, `quay.io/centos/centos:stream9`)
 container gets a repo file built from `mirrors.yml` (in place of its stock ones), installs
 `dnf-plugins-core` (where `dnf download` is a plugin) and runs
 `dnf download --resolve --alldeps --destdir /out`. All three use `--platform linux/<arch>` from

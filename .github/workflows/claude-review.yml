@@ -34,7 +34,18 @@ jobs:
     env:
       PR: ${{ github.event.pull_request.number || github.event.issue.number }}
     steps:
+      # Until the CLAUDE_CODE_OAUTH_TOKEN secret is set (`claude setup-token`, then add it to the
+      # repository's Actions secrets), the review says so and skips instead of failing.
+      - name: Check the token
+        env:
+          TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::notice::CLAUDE_CODE_OAUTH_TOKEN is not set; claude[bot] does not review this pull request"
+            echo "SKIP=1" >> "$GITHUB_ENV"
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        if: env.SKIP != '1'
         with:
           # The pull request's own commits; the review compares them with origin/main and earlier reviews.
           ref: ${{ github.event_name == 'issue_comment' && format('refs/pull/{0}/head', github.event.issue.number) || '' }}
@@ -42,11 +53,13 @@ jobs:
       # The pull request's files are untrusted: the reviewer's instructions always come from main, so a
       # pull request cannot rewrite what the reviewer is told to do (it reads the change with git diff).
       - name: Use main's review instructions
+        if: env.SKIP != '1'
         run: |
           rm -rf .claude
           git checkout "origin/${{ github.event.repository.default_branch }}" -- .github/claude-review.md .claude CLAUDE.md AGENTS.md
       - uses: anthropics/claude-code-action@acfe7992852970efb4fee683d63d628e3e52df67  # v1
         id: claude
+        if: env.SKIP != '1'
         env:
           # Subagents run in the foreground, so the review waits for all reviewers: a run in Actions ends
           # when Claude ends its turn, and background reviewers would be cut off unfinished.

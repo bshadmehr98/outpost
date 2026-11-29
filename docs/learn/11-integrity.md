@@ -268,7 +268,7 @@ Walk Outpost's chain with the three questions, and you find strong links and wea
 | images | each blob's sha256 against its digest | the manifest, fetched by tag over TLS |
 | npm | `integrity` (sha512) | your lockfile; for a bare `name@version`, the registry's metadata over TLS |
 | pypi | pip, over TLS | nothing of yours: the lockfile's hashes are not passed on (see below) |
-| apt | apt, inside `debian:<distro>`: the signed `InRelease`, then each `.deb`'s hash | Debian's keys shipped in the image |
+| apt | apt, inside `debian:<codename>` or `ubuntu:<codename>`: the signed `InRelease`, then each `.deb`'s hash | the distro's keys shipped in the image |
 | apk | apk, inside `alpine:<version>`: the signed `APKINDEX` | Alpine's keys shipped in the image |
 | rpm | TLS only: the fetch repo file says `gpgcheck=0` ([`fetch/rpm.py`](../../outpost/fetch/rpm.py)) | nothing |
 | files | TLS only | nothing: the pinned downloads in [`versions.py`](../../outpost/versions.py) carry no sha256 |
@@ -333,6 +333,9 @@ The two digests are the same: the bytes went from the internet, through the box 
 node unchanged.
 
 ## What went wrong here
+
+The first two are in the [CHANGELOG](../../CHANGELOG.md) and the commit that fixed them; the third
+is from [design/decisions.md](../../design/decisions.md) and the security page.
 
 **A fresh fetch kept a stale signature.** `outpost pack` signs `manifest.json` and leaves
 `manifest.sig` in `box/`. A later `outpost fetch` wrote a new manifest but kept the old signature,

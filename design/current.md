@@ -8,8 +8,7 @@ looks like this is in [`README.md`](README.md), [`decisions.md`](decisions.md) a
 explains the same things with examples.
 
 This file is the single source of truth for behaviour. When the code and this file disagree, one
-of them has a bug. Section numbers are stable: code, tests and other docs refer to them (for
-example "design §8.2" or "G-6").
+of them has a bug. Section numbers are stable: other docs refer to them (for example "design §3" or "G-6").
 
 ## 1. What Outpost does
 
@@ -142,8 +141,9 @@ a cycle.
 | 3 | `infra/`, `checks/`, `demo/` |
 | 4 | `report/`, `ui/`, `lab.py`, `rotate_ca.py`, `cli/` |
 
-One line per package or module (each package's `__init__.py` has an overview, an example, a map of
-its files and `__all__`; code outside a package imports only what it exports):
+One line per package or module. Each package's `__init__.py` has an overview, an example and a map
+of its files, and (all but `fetch/`) an `__all__`; code outside a package imports only what it
+exports.
 
 | | what it does |
 |---|---|
@@ -165,14 +165,14 @@ its files and `__all__`; code outside a package imports only what it exports):
 | [hostsfile.py](../outpost/hostsfile.py) | the Gitea name (and the proxy's) in `/etc/hosts`, kept at every boot |
 | [client_config/](../outpost/client_config/__init__.py) | the pip, npm, apt, apk, dnf, Docker and proxy files that point at Gitea; the config image's files |
 | [gitea/](../outpost/gitea/__init__.py) | `setup/` (seven steps), `upload`, `backup`, `restore`, `connect` (the tunnel), the API client and the registries |
-| [infra/](../outpost/infra/__init__.py) | `node/` (the steps every node shares), compose, swarm, k3s, runner, verify, setup, upgrade, `proxy/` |
+| [infra/](../outpost/infra/__init__.py) | `node/` (the steps every node shares), `context.py` (`NodeContext`, what each step gets), compose, swarm, k3s, runner, verify, setup, upgrade, `proxy/` |
 | [checks/](../outpost/checks/__init__.py) | smoke checks: read `checks/*.yml`, run them on the first node |
 | [demo/](../outpost/demo/__init__.py) | the demo project, its workflow, `push` and `status` |
 | [report/](../outpost/report/__init__.py) | the proof report, one HTML page from `state/` |
 | [ui/](../outpost/ui/__init__.py) | the dashboard: HTTP routes, overview, files, forms, runs, status, project scan, failure explanations |
 | [lab.py](../outpost/lab.py) | throwaway servers in Docker |
 | [rotate_ca.py](../outpost/rotate_ca.py) | `pki rotate` |
-| [cli/](../outpost/cli/__init__.py) | one module per command, `main.py` with `COMMANDS`, `output.py` (the only place that prints) |
+| [cli/](../outpost/cli/__init__.py) | one module per command, `main.py` with `COMMANDS`, `output.py` (`say`, `say_error`: how commands print) |
 
 ## 4. The commands
 
@@ -197,12 +197,12 @@ An error message names the server or file, what went wrong and what to do:
 ### 4.2 Every command
 
 "Loads" says how the command opens the workspace: the system (`AirGappedSystem.load`, needs a
-valid `servers.yml`) or only the workspace (works while `servers.yml` is missing or broken).
+valid `servers.yml`) or only the workspace (needs a `servers.yml`, but works while it is broken).
 
 | command | loads | what it does | writes | exits 1 when |
 |---|---|---|---|---|
-| `init [folder]` | nothing | copies the template workspace (`servers.yml`, `mirrors.yml`, `needs/`, `checks/`, `demo/`, `README.md`); nothing when a `servers.yml` is there | the workspace | never (0 when one exists) |
-| `needs` | system | prints the merged needs, with the pinned downloads and tinyproxy | nothing | a needs file, `mirrors.yml` or the proxy distro is wrong |
+| `init [folder]` | nothing | copies the template workspace (`servers.yml`, `mirrors.yml`, `needs/`, `checks/`, `demo/`, `README.md`, `.gitignore`); nothing when a `servers.yml` is there | the workspace | never (0 when one exists) |
+| `needs` | system | prints the merged needs, with the pinned downloads and tinyproxy | nothing | a needs file, `mirrors.yml` or the egress proxy's distro is wrong |
 | `fetch [--only kinds]` | system | downloads every kind (or only those) into `box/`, then writes the manifest | `box/`, `state/fetch.json` | anything could not be fetched (listed at the end) |
 | `pack [--out dist]` | workspace | one `tar.xz` per kind and one with the signed manifest, in `--out` (relative to the current directory) | `dist/`, `secrets/box.key` and `pki/box.pub` (once) | |
 | `gitea setup` | system | installs or upgrades Gitea and seals its server (§4.3) | §4.3 | a step failed |
@@ -250,7 +250,7 @@ and lists the flow in this order. The full reference is [docs/reference/cli.md](
    the scopes in §4.3.1, unless the server accepts the one there. Write `state/gitea.json`.
 6. **organisation**: create `gitea.org` through the API if it is missing.
 7. **seal**: install the seal (§8) and turn it on, keeping the proxy's exception when `state/proxy.json`
-   says the proxy runs on this server. Then record the server's facts.
+   says the egress proxy runs on this server. Then record the server's facts.
 
 #### 4.3.1 The tokens
 
@@ -356,7 +356,7 @@ unknown key is a `ConfigError`. Trailing slashes are dropped.
 ### 5.3 Needs files
 
 [../outpost/needs/needs_file.py](../outpost/needs/needs_file.py). One YAML file per project in
-`needs/` (`*.yml` and `*.yaml`, in name order), merged without duplicates. Reference:
+`needs/` (`*.yml`, then `*.yaml`, each in name order), merged without duplicates. Reference:
 [docs/reference/needs.md](../docs/reference/needs.md).
 
 | key | form | notes |
@@ -510,7 +510,8 @@ server it only gets `/etc/outpost/ca.crt`, apt's `99outpost` and a package sourc
 ### 7.4 The config image
 
 [../outpost/client_config/config_image.py](../outpost/client_config/config_image.py). One layer of
-text files (mode 0644), copied onto any base with `COPY --from=config / /`:
+text files (mode 0644). A Dockerfile names it as a stage (`FROM <gitea name>/<org>/config:latest AS
+config`) and copies it onto any base with `COPY --from=config / /`:
 
 - the stock apt sources (`/etc/apt/sources.list`, `debian.sources`, `ubuntu.sources`) and the stock
   RHEL-family `*.repo` files overwritten with a comment; `/etc/apk/repositories` blanked unless Gitea
@@ -698,8 +699,8 @@ Tests: `tests/test_infra.py::test_a_reason_with_quotes_reaches_the_egress_log_as
 
 **G-9. Verifications prove both halves, and their names are stable.** Each "only X" verification
 also needs at least one X (`package sources are gitea only` fails on an empty source list); a
-shell pipeline's status is the tool's own (`package index updates offline`); no verification pipes
-into `grep -q`; the commands pick apt, apk or dnf on the node; the `CHECK|name|OK|detail` lines and
+shell pipeline's status is the tool's own (`package index updates offline`); no version
+verification pipes a tool's output into `grep -q` (`output_contains` reads it whole); the commands pick apt, apk or dnf on the node; the `CHECK|name|OK|detail` lines and
 the names are read by the tests, the report and the dashboard.
 Tests: `tests/test_infra.py::test_sources_check_fails_without_a_gitea_source`,
 `test_index_update_check_takes_the_tools_exit_status`, `test_no_verification_pipes_into_grep_q`,
@@ -779,7 +780,7 @@ Tests: `tests/test_day_two.py::test_gitea_setup_backs_up_before_upgrading`,
 **G-20. The dashboard can do nothing the CLI cannot, and only for this laptop.** It listens on
 127.0.0.1, runs only the commands in `ALLOWED_COMMANDS`, and refuses (403) a non-GET request with a
 foreign `Origin`, a POST or JSON PUT without `Content-Type: application/json`, and a `Host` that is
-not 127.0.0.1 or localhost.
+not 127.0.0.1, localhost or `[::1]`.
 Tests: `tests/test_ui.py::test_a_foreign_web_page_cannot_run_commands`,
 `test_run_command_and_poll`, `test_the_page_sends_json_bodies_as_json`,
 `test_file_edit_is_restricted_and_validated`, `test_proxy_commands_are_allowed_from_the_page`.
@@ -850,7 +851,7 @@ Distros ([../outpost/distros.py](../outpost/distros.py)):
 |---|---|---|---|
 | apt | Debian `bullseye`, `bookworm`, `trixie`, `forky`, `sid`; Ubuntu `focal`, `jammy`, `noble`, `oracular`, `plucky`, `questing` | yes; Ubuntu is what has been run | yes |
 | apk | Alpine `v3.x` branches | no: Outpost's units are systemd, Alpine runs OpenRC | yes |
-| rpm | `rocky<N>`, `alma<N>`, `fedora<N>`, `stream<N>` | the scripts are generated and tested, not yet run on a real host | yes |
+| rpm | `rocky<N>`, `alma<N>`, `fedora<N>`, `stream<N>` | the scripts are generated and tested, not yet run on a real server | yes |
 
 The proxy host runs Debian, Ubuntu or the RHEL family, not Alpine. The laptop needs Python 3.11 or
 later, `ssh`, `scp`, `openssl`, and Docker for the OS package kinds and the lab.

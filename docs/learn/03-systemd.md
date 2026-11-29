@@ -19,8 +19,9 @@ things are not programs at all but *facts* that must be true from the first seco
 seal must be on before Docker starts, and the Gitea name must be in `/etc/hosts` before anything looks
 it up. Firewall rules and `/etc/hosts` edits do not survive a reboot by themselves.
 
-On every distribution Outpost supports, the program that does all of this is systemd. Outpost writes
-seven unit files of its own, and the order between them is part of what the seal guarantees.
+On every distribution Outpost supports as a server (Debian, Ubuntu and the RHEL family; not Alpine,
+see below), the program that does all of this is systemd. Outpost writes seven unit files of its own,
+and the order between them is part of what the seal guarantees.
 
 ## The idea
 
@@ -28,8 +29,8 @@ seven unit files of its own, and the order between them is part of what the seal
 
 When the kernel has booted, it starts one program, with process ID 1, and that program starts
 everything else. On nearly all Linux distributions today PID 1 is **systemd** (Alpine is the
-well-known exception: it uses OpenRC). systemd starts services, stops them, restarts them, tracks every
-process they make, and collects their output.
+well-known exception: it uses OpenRC, which is why Outpost does not run on Alpine servers). systemd
+starts services, stops them, restarts them, tracks every process they make, and collects their output.
 
 Everything systemd manages is a **unit**, described by a small text file. The kind of unit is its
 file extension:
@@ -52,6 +53,9 @@ systemd reads unit files into memory. After you write or change one, run `system
 systemd keeps using the old text.
 
 ### A service unit
+
+Here is a service unit, a shortened copy of Outpost's CoreDNS unit (`DNS_UNIT` in
+[`infra/node/dns.py`](../../outpost/infra/node/dns.py)):
 
 ```
 [Unit]
@@ -95,7 +99,9 @@ unit is already active.
 This is the part most people get wrong. systemd has two separate kinds of relation:
 
 - **Dependencies** say *whether* another unit is started. `Wants=b` starts `b` too, and does not care
-  if it fails. `Requires=b` starts `b` too, and stops this unit if `b` fails or stops.
+  if it fails. `Requires=b` starts `b` too; if `b` fails to start (and this unit is `After=b`), this
+  one is not started, and if `b` is stopped or restarted on purpose, this one is too. (A `b` whose
+  process just exits does not stop this one; that is what `BindsTo=` is for.)
 - **Ordering** says *when*. `After=b` means: if both are being started, start this one only after `b`
   has finished starting. `Before=b` is the same from the other side.
 
@@ -134,7 +140,7 @@ Starting and enabling are different things:
 | `systemctl enable x` | follow `[Install]`: make a symlink in `/etc/systemd/system/multi-user.target.wants/`, so it starts at boot. Starts nothing now. |
 | `systemctl enable --now x` | `enable`, then `start`. So: also does nothing to a service that is running already. |
 | `systemctl mask x` | link the unit to `/dev/null`, so nothing can start it, by hand or as a dependency. |
-| `systemctl is-active x`, `is-enabled x` | print the state, and exit 0 only for "active", "enabled". |
+| `systemctl is-active x`, `is-enabled x` | print the state. `is-active` exits 0 only for "active"; `is-enabled` exits 0 for "enabled" and a few similar states, such as "static". |
 
 `mask` works on package units. It refuses a unit whose file is in `/etc/systemd/system` itself, because
 the mask is a file of that name in that folder.
@@ -287,14 +293,14 @@ ExecStart={binary} -d -c {CONF_PATH}
 
 tinyproxy runs as the user `outpost-proxy`, and opens its log file after it has started as that user.
 The package's install script gives the log folder back to the package's own user on every upgrade. So
-before each start, `LOG_PREP` (`mkdir`, `chown`, `chmod` of `/var/log/tinyproxy`) runs as root, thanks
+before each start, `LOG_PREP` (`mkdir`, `chown`, `chmod` of `/var/log/tinyproxy` and its log file) runs as root, thanks
 to the `+`, and hands the folder to `outpost-proxy` again. `-d` keeps tinyproxy in the foreground, which
 is what a `simple` service must do. The other settings of this unit (`NoNewPrivileges`,
 `ProtectSystem`, ...) are in chapter [04](04-users-and-permissions.md).
 
 ### When a service does not start
 
-`wait_for_gitea` in [`gitea/service.py`](../../outpost/gitea/service.py) polls Gitea for 90 seconds,
+`wait_for_gitea` in [`gitea/service.py`](../../outpost/gitea/service.py) polls Gitea for about 90 seconds,
 and when it gives up, it shows the journal:
 
 ```python
@@ -397,8 +403,8 @@ upgrade, and Outpost's tinyproxy, running as `outpost-proxy`, then could not ope
    `curl --cacert /etc/outpost/ca.crt -fsS https://gitea.lab/api/v1/version` at boot,
    `After=outpost-hosts.service`. Enable it, `docker restart lab-node-1`, and read its result with
    `journalctl -u`. What happens if you forget `daemon-reload` after editing it?
-5. **Restart on failure.** Kill CoreDNS on a lab node (`pkill coredns`) and watch
-   `systemctl status outpost-dns`. Which line of `DNS_UNIT` in
+5. **Restart on failure.** Kill CoreDNS on a lab node
+   (`kill $(systemctl show -p MainPID --value outpost-dns)`) and watch `systemctl status outpost-dns`. Which line of `DNS_UNIT` in
    [`infra/node/dns.py`](../../outpost/infra/node/dns.py) brought it back, and after how long?
 
 ## Further reading

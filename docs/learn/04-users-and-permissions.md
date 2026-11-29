@@ -51,9 +51,10 @@ run as root: a bug in the service becomes a bug with every power on the machine.
 ### System users
 
 A **system user** is an account for a program. `useradd --system` gives it a UID from the low range
-(below 1000 on most distributions), and usually no home folder, no password and a shell that refuses
-logins, `/usr/sbin/nologin`. It exists only so a service can run as "somebody who is not root", own its
-files, and be named in rules.
+(below 1000 on most distributions), no password and, unless you ask, no home folder. You usually also
+give it a shell that refuses logins, with `--shell /usr/sbin/nologin` (`useradd` does not do that by
+itself). It exists only so a service can run as "somebody who is not root", own its files, and be
+named in rules.
 
 ### File permissions
 
@@ -141,7 +142,7 @@ systemd has more options that shrink what a service can touch, without changing 
 
 - `ProtectSystem=full`: `/usr`, `/boot` and `/etc` are read-only for the service.
 - `ProtectHome=yes`: `/home`, `/root` and `/run/user` look empty.
-- `PrivateTmp=yes`: the service gets its own `/tmp`, invisible to others.
+- `PrivateTmp=yes`: the service gets its own `/tmp` and `/var/tmp`, invisible to others.
 
 ### Mandatory access control: AppArmor
 
@@ -275,8 +276,9 @@ command line is visible to every user on the node (`ps`), a process's variables 
 runner runs as root, so here "the process's own user" and root are the same. Chapter
 [02](02-shell-scripts.md) showed the here-documents that do the same for curl.
 
-On the laptop, [`workspace.py`](../../outpost/workspace.py) writes every file in `secrets/` with
-`os.chmod(path, 0o600)`.
+On the laptop, `write_secret` in [`workspace.py`](../../outpost/workspace.py) gives each secret it
+writes mode 600, with `os.chmod(path, 0o600)`, and [`pki.py`](../../outpost/pki.py) does the same for
+the CA's private key.
 
 ### Two places where the group *is* the power
 
@@ -324,10 +326,11 @@ The group may read the key; others may not:
 ssh -F lab/ssh_config lab-gitea 'runuser -u git -- test -r /etc/gitea/gitea.key && echo "git may read it"; useradd -M nobody2; runuser -u nobody2 -- test -r /etc/gitea/gitea.key || echo "nobody2 may not"; userdel nobody2'
 ```
 
-Gitea's capabilities. `CapEff` and `CapBnd` should both be `0000000000000400`, bit 10 alone:
+Gitea's capabilities. `CapEff` and `CapBnd` should both be `0000000000000400`, bit 10 alone
+(`systemctl show -p MainPID --value` prints the service's process ID):
 
 ```
-ssh -F lab/ssh_config lab-gitea 'ps -o user,pid,cmd -C gitea; grep -E "Cap(Eff|Bnd|Amb)" /proc/$(pgrep -x gitea)/status; grep NoNewPrivs /proc/$(pgrep -x gitea)/status'
+ssh -F lab/ssh_config lab-gitea 'pid=$(systemctl show -p MainPID --value gitea); grep -E "^(Uid|Cap(Eff|Bnd|Amb)|NoNewPrivs)" /proc/$pid/status'
 ```
 
 `su` and `runuser` with a `nologin` user (after `outpost proxy setup`, or with any system user):
@@ -336,13 +339,16 @@ ssh -F lab/ssh_config lab-gitea 'ps -o user,pid,cmd -C gitea; grep -E "Cap(Eff|B
 ssh -F lab/ssh_config lab-gitea 'useradd --system --shell /usr/sbin/nologin demo-svc; su demo-svc -c id; runuser -u demo-svc -- id; userdel demo-svc'
 ```
 
-Command lines are public. Start a process as root with a "secret" on its command line, and read it
-as another user. (The secret is put together from two halves so that it is not on the command line of
-the ssh session itself.)
+Command lines are public, environments are not. Start a process as root with a "secret" on its
+command line, then read its `/proc` files as another user. (The secret is put together from two halves
+so that it is not on the command line of the ssh session itself. `$!` is the process ID of the
+command just started in the background.)
 
 ```
-ssh -F lab/ssh_config lab-gitea 's=hun; bash -c "sleep 30; :" "${s}ter2" >/dev/null 2>&1 & useradd -M peek; runuser -u peek -- ps -eo user,args | grep "[h]unter2"; userdel peek'
+ssh -F lab/ssh_config lab-gitea 's=hun; bash -c "sleep 30; :" "${s}ter2" >/dev/null 2>&1 & useradd -M peek; runuser -u peek -- cat /proc/$!/cmdline | tr "\0" " "; echo; runuser -u peek -- cat /proc/$!/environ; userdel peek'
 ```
+
+The first `cat` prints the command line, secret included; the second says "Permission denied".
 
 AppArmor, if your laptop's kernel has it (Ubuntu and Debian do; many others do not). The lab containers
 share your kernel:

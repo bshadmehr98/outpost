@@ -74,9 +74,9 @@ rule on every server that proves nothing else is reachable.
 6. **Files are the state.** The workspace is the database: `servers.yml` and `mirrors.yml` are the
    config, `state/*.json` is what was done last, `secrets/` holds the keys. The dashboard reads the
    same files and runs the CLI; it can never do what the CLI cannot.
-7. **A config image for builds.** Host config does not reach into `docker build`. One image,
-   `pkgs/config:latest`, carries the same client files every node gets; a Dockerfile copies it in
-   with `COPY --from=config / /`.
+7. **A config image for builds.** A server's config does not reach into `docker build`. One image,
+   `<gitea name>/<org>/config:latest`, carries the same client files every node gets; a Dockerfile
+   names it as a stage and copies it in with `COPY --from=config / /`.
 8. **CoreDNS on every node.** pip refuses HTTPS to a bare IP, and containers cannot see the node's
    `/etc/hosts`. A small DNS server on each node answers the Gitea name for containers and forwards
    the rest.

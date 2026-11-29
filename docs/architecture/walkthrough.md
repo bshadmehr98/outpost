@@ -28,14 +28,16 @@ line on stderr, `error: <what to do>`, and exit code 1. Ctrl-C is exit code 130.
 `ConfigError` when there is no `servers.yml`), reads `servers.yml` (`load_servers` in
 [`config/servers.py`](../../outpost/config/servers.py)), and chooses the ssh config file
 (`choose_config_file` in [`ssh/options.py`](../../outpost/ssh/options.py): `ssh_config:` in
-`servers.yml`, else `OUTPOST_SSH_CONFIG`; the lab sets it to `lab/ssh_config`). The system object
+`servers.yml`, else the `OUTPOST_SSH_CONFIG` variable, else ssh's own `~/.ssh/config`; the lab's
+`servers.yml` says `ssh_config: lab/ssh_config`). The system object
 then hands out what the steps need: `system.servers` (the config), `system.mirrors` (read on first
 use), `system.state("gitea")` and `system.secret("gitea-token")` (read from disk on every call),
 and `system.host(alias)`, `system.gitea_host` and `system.nodes("dev")`, which make one `Host` per
 alias and keep it.
 
 **[`outpost/cli/output.py`](../../outpost/cli/output.py).** Commands print with `say()`. The
-modules below the CLI never print: they get `log=say` as an argument and call `log(...)`. The
+modules below the CLI do not print their messages: they get `log=say` as an argument and call
+`log(...)` (only `http.py` writes download progress and retries to stderr itself). The
 dashboard runs the same commands and streams the same lines.
 
 ### How a Host reaches a server
@@ -203,8 +205,8 @@ writes `/etc/systemd/system/gitea.service` (`UNIT`), runs `systemctl daemon-relo
 answers (or shows the end of the journal).
 
 **[5/7] admin user and token.** In [`setup/admin.py`](../../outpost/gitea/setup/admin.py),
-`ensure_admin_user` lists admins with Gitea's own CLI (`GITEA_CLI`: `runuser -u git -- gitea --config
-/etc/gitea/app.ini`). A missing user is created with `--random-password`; the password Gitea prints
+`ensure_admin_user` lists admins with Gitea's own CLI (`GITEA_CLI`: `runuser -u git -- /usr/local/bin/gitea
+--config /etc/gitea/app.ini`). A missing user is created with `--random-password`; the password Gitea prints
 goes into `secrets/gitea-admin-password`. When that file already held a password (the server was
 reinstalled), it is set back through the admin API by a `curl -K -` that reads its whole request
 from a here-document, so no password is on a command line. `ensure_api_token` first asks
@@ -300,7 +302,8 @@ It first calls `host.facts()` and `versions.check_server_arch`, then:
    asks [`client_config`](../../outpost/client_config/__init__.py) for the files, as text:
    `client_files()` (`/etc/pip.conf`, the npmrc files, `/etc/outpost/ca.crt`, apt's CA setting, and
    so on) and `node_files()` (`/etc/docker/daemon.json` with the node's IP as DNS,
-   `/etc/docker/certs.d/<gitea>/ca.crt`, the Corefile, `/etc/profile.d/outpost.sh`). Each one is a
+   `/etc/docker/certs.d/<gitea>/ca.crt`, the Corefile, `/etc/outpost/resolv.conf`,
+   `/etc/profile.d/outpost.sh`). Each one is a
    `host.write`. `merge_proxy_settings` ([`node/proxy_settings.py`](../../outpost/infra/node/proxy_settings.py))
    merges the egress proxy's settings into the Docker client config and `/etc/environment`; without
    an egress proxy it removes what it wrote before and leaves `/etc/outpost/proxy.env` as a comment.
@@ -335,7 +338,7 @@ what the node needed.
 **The runner.** Back in `set_up_infra`, `runner.install_runner_for(system, ctx, nodes[0])` in
 [`infra/runner.py`](../../outpost/infra/runner.py) opens the tunnel (`gitea.connect`) to ask for a
 runner registration token and the names of the runners Gitea knows. `install` downloads
-`gitea-runner` from Gitea (unless pinned), writes `/etc/outpost/runner.yaml`, registers the runner
+`gitea-runner` from Gitea (unless the pinned version is there), writes `/etc/outpost/runner.yaml`, registers the runner
 only if Gitea does not know it or `.runner` is missing (the token goes in an environment variable,
 not on the command line), writes `outpost-runner.service` with the labels from `labels_for`
 (`dev:host` and `docker:host` here) and starts it.

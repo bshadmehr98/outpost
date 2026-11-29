@@ -372,8 +372,8 @@ Writes are made safe one level up. [`upload_outcome`](../../outpost/gitea/upload
 so `outpost upload` can simply be run again after a failure, and the second run uploads only what is
 missing.
 
-`download()` streams to `dest.part` while it computes the sha256, removes the part on any failure, and
-renames only at the end:
+`download()` streams to `dest.part` while it computes the sha256. It removes the part when the request
+fails or the sha256 is wrong, and renames only at the end:
 
 ```python
         part.replace(dest)
@@ -523,10 +523,11 @@ impossible to debug.
 3. **Add jitter.** Make each wait a random value between half and all of `RETRY_WAIT[attempt]`. How
    would you test code that uses randomness? (Hint: pass the random source in, as `_sleep` is.)
 4. **Atomic state files.** `Workspace.write_state` in [`workspace.py`](../../outpost/workspace.py)
-   writes `state/<name>.json` in place, so a crash mid-write leaves broken JSON (which
-   `cached_facts` then skips). Write to a `.part` file and `replace` it, like `download` does. Add a
-   test to [`tests/test_workspace.py`](../../tests/test_workspace.py) that no `.part` file is left
-   behind.
+   writes `state/<name>.json` in place, so a crash mid-write leaves broken JSON. (`record_facts` in
+   [`hosts/cache.py`](../../outpost/hosts/cache.py) does the same for `state/hosts/`, which is why
+   `cached_facts` skips a file that does not read as JSON.) Write to a `.part` file and `replace` it,
+   like `download` does. Add a test to [`tests/test_workspace.py`](../../tests/test_workspace.py) that
+   no `.part` file is left behind.
 5. **Read, do not change.** Find every `subprocess.run` in `outpost/` (`grep -rn "subprocess.run"
    outpost`). Which ones have no timeout? For each, decide whether a hang is possible and what the user
    would see.

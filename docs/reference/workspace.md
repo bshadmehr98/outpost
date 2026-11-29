@@ -5,7 +5,7 @@ It is meant to be committed to git, minus the two folders that must not be.
 
 ```
 my-workspace/
-  servers.yml            which SSH hosts play which role                      commit
+  servers.yml            which servers play which role                        commit
   mirrors.yml            where to download from, if the defaults are blocked  commit
   needs/*.yml            what your projects need                              commit
   checks/                smoke checks and their folders                       commit
@@ -18,7 +18,7 @@ my-workspace/
   state/hosts/           what each server ran when last asked                 commit or ignore
   state/runs/            logs of dashboard runs                               ignored
   backups/               Gitea backups (they hold Gitea's keys)               NEVER commit
-  box/                   the downloaded artifacts                             ignored (large)
+  box/                   the downloaded files                                 ignored (large)
   dist/                  packed boxes                                         ignored
   lab/                   ssh key and config for the lab servers               ignored
 ```
@@ -36,9 +36,9 @@ and `lab/`. `outpost pki rotate` moves the old CA and certificate to `pki/archiv
 | `state/backup.json` | gitea backup | the last archive: file, bytes, sha256, when, Gitea version, host |
 | `state/upload.json` | upload | stats per kind, apt distros, apk branches, rpm distros, source |
 | `state/infra-<name>.json` | infra setup | type, nodes with their facts (ip, distro), manager or server, runner |
-| `state/verify-<name>.json` | infra setup, verify | `result` (`ok` or `problems`), every check per node |
-| `state/proxy.json` | proxy setup, verify | the egress proxy: host, ip, port, url, allow list, tinyproxy version, when, and the last `verify` result |
-| `state/check-<name>.json` | check | each check's steps and output |
+| `state/verify-<name>.json` | infra setup, verify | `result` (`ok` or `problems`), every verification per node |
+| `state/proxy.json` | proxy setup, verify | the egress proxy: host, ip, port, name, url, allow list, tinyproxy version, the host's distro, when, and the last `verify` result (its verifications under `checks`) |
+| `state/check-<infra>.json` | check | `results`: each smoke check's node, steps and output |
 | `state/demo.json` | demo push | commit, repository, Actions URL, per-infrastructure URLs |
 | `state/demo-status.json` | demo status | workflow runs and what each node serves |
 | `state/hosts/<alias>.json` | hosts --refresh; gitea setup, infra setup, verify and upgrade, proxy setup and verify | what the server runs: OS, address, seal, versions, services, workloads |

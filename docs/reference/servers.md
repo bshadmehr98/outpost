@@ -1,6 +1,6 @@
 # servers.yml
 
-Which SSH hosts play which role. Every `host` and `node` is an alias from your ssh config
+Which servers play which role. Every `host` and `node` is an alias from your ssh config
 (`~/.ssh/config`, or the file [`ssh_config`](cli.md#which-ssh-config-file) names).
 The remote user must be root or have passwordless sudo.
 
@@ -11,9 +11,9 @@ gitea:
   host: gitea-1               # SSH alias
   name: gitea.internal        # name every node uses; written to /etc/hosts, no DNS needed; lower-cased
   ip: 10.0.0.5                # optional; detected over SSH
-  org: pkgs                   # optional; Gitea organisation for pip, npm, apt and files
+  org: pkgs                   # optional; the Gitea organisation that holds everything Outpost uploads
   user: outpost               # optional; admin user Outpost creates
-  allow: [10.0.0.0/24]        # optional; extra addresses the sealed host may reach
+  allow: [10.0.0.0/24]        # optional; extra addresses the sealed Gitea server may reach
 
 infrastructures:
   dev:
@@ -32,10 +32,10 @@ egress_proxy:                 # optional; named exceptions to the seal (docs/arc
   allow:                      # host names, or *.domain for a domain and every name under it
     - api.twilio.com
     - "*.sendgrid.net"
-  host: gitea-1               # optional; SSH alias of the proxy host; default: the Gitea host
+  host: gitea-1               # optional; SSH alias of the proxy host; default: the Gitea server
   port: 3128                  # optional; default 3128
   distro: noble               # optional; the proxy host's apt codename or rpm distro, for fetch
-  name: proxy.internal        # optional; default proxy.internal; the name nodes use when the proxy is not on the Gitea host
+  name: proxy.internal        # optional; default proxy.internal; the name nodes use when the proxy is not on the Gitea server
 ```
 
 ## Notes

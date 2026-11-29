@@ -113,24 +113,43 @@ and lists in `__all__` the only names code outside the package may use. Read tha
 | `infra/verify.py` | the node verifications, the one script that runs them, and its parser |
 | `infra/upgrade.py` | `upgrade_nodes()`: an OS upgrade answered by Gitea only (apt, apk or dnf) |
 | `infra/proxy/` | the egress proxy: `setup.py` (six steps), `tinyproxy.py`, `allow_list.py`, `verify.py`, `recipe.py`, `diagnose.py` |
-| [`checks/`](../../outpost/checks/__init__.py) | smoke checks: `check.py` (`Check`), `load.py` (`checks/*.yml`), `run.py` (run on the first node, `state/check-<name>.json`) |
+| [`checks/`](../../outpost/checks/__init__.py) | smoke checks: `check.py` (`Check`), `load.py` (`checks/*.yml`), `run.py` (run on the first node, results in `state/check-<infra>.json`) |
 | [`demo/`](../../outpost/demo/__init__.py) | the demo project: `project.py` (files on the laptop), `workflow.py` (the Actions workflow), `push.py` (commit through the API), `status.py` (runs and what nodes serve) |
 
 ### Layer 4
 
 | module | what it does |
 |---|---|
-| [`cli/`](../../outpost/cli/__init__.py) | the command line: `main.py` (`COMMANDS`, the parser, exit codes), `output.py` (`say`), and one file per command |
+| [`cli/`](../../outpost/cli/__init__.py) | the command line; `__init__.py` holds the `--help` text and `main` |
+| `cli/main.py` | `COMMANDS`, `build_parser()`, `main()`: the parser, and errors turned into exit codes |
+| `cli/output.py` | `say()` for a line of output, `say_error()` for `error: ...` on stderr; commands print through them |
+| `cli/<command>.py` | one file per command, each with `add_parser` and `run`: `init`, `needs`, `fetch`, `pack`, `gitea`, `upload`, `infra`, `check`, `demo`, `egress`, `proxy`, `ui`, `lab`, `hosts`, `report`, `pki` |
 | [`report/`](../../outpost/report/__init__.py) | the proof report: `data.py` (from `state/`), `verdict.py`, `html.py` (one function per section), `style.py`, `write.py` |
-| [`ui/`](../../outpost/ui/__init__.py) | the dashboard: `server.py` (routes, same-origin guard), `overview.py` (one JSON for every page), `runs.py` (`ALLOWED_COMMANDS`), `files.py`, `servers_form.py`, `reach.py`, `explain.py`, `status/`, `projects/`, `index.html` (the page) |
+| [`ui/`](../../outpost/ui/__init__.py) | the dashboard; it only edits files and runs CLI commands |
+| `ui/server.py` | `Handler`, its routes, `serve()`; refuses requests from other sites |
+| `ui/overview.py` | `overview()`: everything the pages show, as one JSON document |
+| `ui/runs.py` | `start_run()`, `run_status()`, `past_run()`, `ALLOWED_COMMANDS` |
+| `ui/files.py`, `ui/servers_form.py` | the files the page may edit; `servers.yml` from the form |
+| `ui/reach.py` | ssh from the page: `reach_server()`, `server_status()`, `refresh_hosts()` |
+| `ui/explain.py` | a failed run in words, a finished one in one line |
+| `ui/status/` | read from files only: `box_status.py`, `sync.py` (which arrow from needs to nodes is stale), `preflight.py` (this laptop's tools and disk), `run_history.py`, `search.py` |
+| `ui/projects/` | a project folder or a lockfile into a needs file: `scan.py`, `lockfiles.py`, `dockerfiles.py`, `write_needs.py` |
+| `ui/index.html` | the page itself |
 | [`lab.py`](../../outpost/lab.py) | throwaway servers in Docker (`outpost lab up`, `down`) |
 | [`rotate_ca.py`](../../outpost/rotate_ca.py) | `outpost pki rotate`: a new CA and certificate, pushed everywhere the old one went |
+
+### The package itself
+
+| module | what it does |
+|---|---|
+| [`__init__.py`](../../outpost/__init__.py) | `__version__` |
+| [`__main__.py`](../../outpost/__main__.py) | `python -m outpost`, the same as the `outpost` command |
 
 ### Not code
 
 | path | what |
 |---|---|
-| `outpost/templates/workspace/` | what `outpost init` copies: `servers.yml`, `mirrors.yml`, `needs/`, `checks/`, `demo/` |
+| `outpost/templates/workspace/` | what `outpost init` copies: `servers.yml`, `mirrors.yml`, `needs/`, `checks/`, `demo/`. The `.py` files in it (`app.py`, `probe.py`) run inside the demo's and checks' containers, not in Outpost |
 | `outpost/templates/lab/Dockerfile` | the lab server image: systemd, sshd, iptables |
 | `tests/` | unit tests; `conftest.py` has `FakeHost` and `FakeGitea` ([testing](../development/testing.md)) |
 | `tests/integration/` | real Gitea, Docker Hub and the full flow on the lab |

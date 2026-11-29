@@ -28,8 +28,8 @@ different way. That is what this chapter is about.
 
 Programs connect to addresses ([chapter 06](06-addresses-and-routes.md)). People and config files
 use names, because names are stable and addresses change. **Resolving** a name means finding its
-addresses. One name can have several: `pypi.org` has four IPv4 and four IPv6 addresses. One address
-can have several names.
+addresses. One name can have several: `pypi.org` has several IPv4 and several IPv6 addresses. One
+address can have several names.
 
 A Linux machine has two sources of names:
 
@@ -241,7 +241,8 @@ Line by line:
 - `cache 30`: keep answers up to 30 seconds. `reload`: re-read the Corefile when it changes.
   `errors`: log errors.
 
-The same function's caller writes the two files that point containers and pods at it:
+`node_files`, in the same file, puts the Corefile on the node together with the two files that point
+containers and pods at it:
 
 ```python
         "/etc/docker/daemon.json": json.dumps({"dns": [node_ip]}, indent=2) + "\n",
@@ -308,9 +309,10 @@ and that CoreDNS runs: `("node dns for containers running", "systemctl is-active
 
 ## Try it
 
-After `outpost infra setup dev` on the lab, log in to `lab-node-1` (`ssh -F lab/ssh_config lab-node-1`).
-The lab image has `getent` but no `dig` or `nslookup`; the Alpine image in Gitea has busybox's
-`nslookup`.
+After `outpost upload` and `outpost infra setup dev` on the lab, log in to `lab-node-1`
+(`ssh -F lab/ssh_config lab-node-1`). The lab image has `getent` but no `dig` or `nslookup`. The
+Alpine image in Gitea has busybox's `nslookup`; `alpine:3.20` is in the workspace's demo needs
+(`needs/demo.yml`), so it is there after the upload.
 
 On the node:
 
@@ -349,7 +351,7 @@ getent hosts gitea.lab                  # nothing
 getent hosts gitea.lab                  # back
 ```
 
-On `lab-k3s`, see what pods are given:
+On `lab-k3s`, after `outpost infra setup k8s`, see what pods are given:
 
 ```
 systemctl cat k3s | grep -A1 resolv-conf     # the flag the installer wrote into the unit
@@ -368,9 +370,10 @@ a one-time edit, and the reboot test belongs in the suite.
 
 **Containers cannot see the node's names.** This was not a bug that shipped, but a decision forced by
 the subject: `--add-host` or `extra_hosts:` in every Compose file would have pushed the problem onto
-every project, and using Gitea's bare address everywhere instead would tie every client file, the
-config image and every image name (`gitea.lab/pkgs/...`) to one address. One CoreDNS per node, answering from the file Outpost already keeps, solves
-it for Docker, Compose, Swarm and k3s at once ("CoreDNS on every node" in the decisions).
+every project. Using Gitea's bare address everywhere instead would tie every client file, the config
+image and every image name (`gitea.lab/pkgs/...`) to one address, and pip refuses HTTPS to a bare
+address anyway. One CoreDNS per node, answering from the file Outpost already keeps, solves it for
+Docker, Compose, Swarm and k3s at once ("CoreDNS on every node" in the decisions).
 
 **A health check that measured the internet.** The demo's `/healthz` probes public addresses on
 purpose. Once pod packets were dropped instead of rejected (chapter 08), each probe waited out its
@@ -405,16 +408,14 @@ the same way.
 
 ## Further reading
 
-- RFC 1034 and RFC 1035, Domain Names: concepts, and implementation and specification:
-  https://www.rfc-editor.org/rfc/rfc1034 and https://www.rfc-editor.org/rfc/rfc1035
-- RFC 7766, DNS Transport over TCP: https://www.rfc-editor.org/rfc/rfc7766
-- `man 5 resolv.conf`: https://man7.org/linux/man-pages/man5/resolv.conf.5.html
-- `man 5 nsswitch.conf`: https://man7.org/linux/man-pages/man5/nsswitch.conf.5.html
-- `man 5 hosts`: https://man7.org/linux/man-pages/man5/hosts.5.html
-- `man 1 getent`: https://man7.org/linux/man-pages/man1/getent.1.html
-- CoreDNS manual and plugins (`hosts`, `forward`, `cache`): https://coredns.io/manual/toc/ and
-  https://coredns.io/plugins/
-- Docker, container networking and DNS: https://docs.docker.com/engine/network/
-- Kubernetes, DNS for Services and Pods: https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/
-- Previous: [06 · Addresses and routes](06-addresses-and-routes.md). Next:
-  [08 · The kernel firewall](08-firewall.md)
+- [RFC 1034](https://www.rfc-editor.org/rfc/rfc1034) and [RFC 1035](https://www.rfc-editor.org/rfc/rfc1035):
+  Domain Names, concepts, and implementation and specification
+- [RFC 7766](https://www.rfc-editor.org/rfc/rfc7766): DNS Transport over TCP
+- `man 5 resolv.conf`, `man 5 nsswitch.conf`, `man 5 hosts`, `man 1 getent`, also at
+  [man7.org](https://man7.org/linux/man-pages/man5/resolv.conf.5.html)
+- [CoreDNS manual](https://coredns.io/manual/toc/) and [plugins](https://coredns.io/plugins/) (`hosts`,
+  `forward`, `cache`)
+- [Docker: container networking](https://docs.docker.com/engine/network/), including DNS
+- [Kubernetes: DNS for Services and Pods](https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/)
+
+**Next:** [08 · The kernel firewall](08-firewall.md)

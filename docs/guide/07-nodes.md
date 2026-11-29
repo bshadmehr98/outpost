@@ -107,8 +107,8 @@ ok   pip.conf unchanged
 
 plus per type: Docker running at its pinned version and trusting Gitea's registry, the Compose
 (and on `compose`, buildx) plugin, container egress hooked, swarm active, k3s installed at its
-pinned version and active with `registries.yaml` pointing at Gitea; and on every node, actions
-runner active. With an egress proxy, its own verifications are added too. The result
+pinned version and active with `registries.yaml` pointing at Gitea; and the two runner lines,
+`actions runner active` and `runner at pinned version`, which pass at once on a node with no runner. With an egress proxy, its own verifications are added too. The result
 goes to `state/verify-<name>.json`; the dashboard shows it per node.
 
 ![The dashboard's Infrastructures page: dev, prod and k8s verified, with their nodes and check counts](../images/dashboard-infra.png)

@@ -10,11 +10,10 @@ Where an old word is still left in the code, the entry says so, and which word w
   and maybe an egress proxy. Outpost builds and looks after one air-gapped system per workspace.
 
 **AirGappedSystem**
-: The context object (`outpost/system.py`) that knows the whole state of one air-gapped system: its workspace, its
-  config, its state and its secrets, the CPU type (`arch`) and the ssh config file every `Host` uses.
-It only holds and reads things; it decides nothing.
-  Commands get one and pass it on, instead of passing the workspace, the config and the
-  secrets one by one.
+: The context object (`outpost/system.py`) that knows the whole state of one air-gapped system:
+  its workspace, its config, its state and its secrets, the CPU type (`arch`) and the ssh config
+  file every `Host` uses. It holds them, reads and writes state and secrets, and decides nothing. Commands get one and
+  pass it on, instead of passing the workspace, the config and the secrets one by one.
 
 **workspace**
 : The folder made by `outpost init`, and everything Outpost keeps in it. One workspace is one

@@ -4,17 +4,15 @@ This file holds the "why" behind Outpost's choices and the lessons learned while
 design as it stands is in [current.md](current.md); larger changes have their own record in
 [changes/](changes/0001-first-release.md).
 
-It has three parts:
+It has two parts:
 
-- [Decisions](#decisions) and [What we learned](#what-we-learned): the narrative record, kept as it
-  was written while Outpost was built (it lived in `docs/development/decisions.md` until
-  2026-11-29). The course in [docs/learn/](../docs/learn/README.md) quotes its lessons.
+- [Decisions](#decisions) and [What we learned](#what-we-learned): the narrative record of the
+  choices and of what did not work on the first try, kept as it was written while Outpost was built
+  (it lived in `docs/development/decisions.md` until 2026-11-29). Read it as the "why" behind the
+  [architecture pages](../docs/architecture/overview.md) and as a list of traps for anyone building
+  something similar. The course in [docs/learn/](../docs/learn/README.md) quotes its lessons.
 - [Implementation decisions](#implementation-decisions): the small choices made from now on, one
   numbered entry (D-NNN) each, with the ones awaiting the maintainer's review listed first.
-
-A record of the choices behind Outpost and the things that did not work on the first try.
-Read it as the "why" behind the [architecture pages](../docs/architecture/overview.md) and as a list
-of traps for anyone building something similar.
 
 ## Decisions
 

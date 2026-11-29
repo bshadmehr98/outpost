@@ -51,8 +51,8 @@ distro family or dependency starts as a record in [design/changes/](design/chang
 
 Docs change with the code, in the same pull request. There are two tracks:
 
-- **Use and understand Outpost**: [docs/](docs/index.md): the quickstart, the guide, how it works, the
-  reference.
+- **Use and understand Outpost**: [docs/](docs/index.md): the quickstart, the guide, the architecture, the
+  reference and the glossary.
 - **Learn**: [docs/learn/](docs/learn/README.md), a course in systems engineering that uses Outpost's code
   as its worked example. A chapter that quotes code you change must be updated too. New chapters and
   better explanations are very welcome contributions.

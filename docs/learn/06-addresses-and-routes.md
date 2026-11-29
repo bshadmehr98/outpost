@@ -195,9 +195,10 @@ machine itself, whatever machine you are on. Two consequences:
 
 - A service bound to `127.0.0.1` is reachable only from that machine. That is safe, and it is why
   an ssh tunnel ([chapter 01](01-ssh.md)) is useful: ssh, which is on the machine, can reach it.
-- `127.0.0.1` means a different machine for each program that uses it. A container has its own
-  loopback. A resolver at `127.0.0.53` (systemd-resolved) or `127.0.0.11` (Docker's embedded DNS)
-  works for the machine it is on, and is wrong if you copy it into a container somewhere else.
+- `127.0.0.1` means whichever machine you use it on. A container has its own network namespace
+  (its own interfaces and routes), so its own loopback. A resolver at `127.0.0.53` (systemd-resolved
+  on the host) or `127.0.0.11` (Docker's embedded DNS, inside a container) works where it is, and is
+  wrong if you copy it somewhere else.
   [Chapter 07](07-dns.md) shows where that bites.
 
 ### A word on IPv6
@@ -312,7 +313,7 @@ A server program **binds** to an address: it accepts connections sent to that ad
   only the node's address. Port 53 on the node's other addresses stays free, and nothing outside
   reaches a resolver it should not.
 - tinyproxy: `Listen {listen_ip}`, the proxy host's private address, "not 0.0.0.0" as the docstring
-  of `conf` says.
+  of [`tinyproxy.py`](../../outpost/infra/proxy/tinyproxy.py) says.
 
 ### Loopback on the laptop
 
@@ -366,11 +367,16 @@ ip -4 route get 172.17.0.2       # a container: out of docker0
 ip -4 route get 127.0.0.1        # "local ... dev lo"
 ```
 
-Who listens where:
+Who listens where. On `lab-node-1`:
 
 ```
 ss -tulnp | grep -E ':53 |:443 '   # CoreDNS on 172.31.252.21:53 only
-ssh -F lab/ssh_config lab-gitea ss -tlnp | grep 443   # Gitea on every address
+```
+
+And from the laptop, in another terminal (the ssh config is in the workspace, not on the node):
+
+```
+ssh -F lab/ssh_config lab-gitea 'ss -tlnp | grep :443'   # Gitea on every address: *:443
 ```
 
 Check the ranges yourself in Python on the laptop with `ipaddress`, as above. Then try a few: is the
@@ -432,12 +438,15 @@ address; know how many addresses you are really trying.
 
 ## Further reading
 
-- RFC 1918, Address Allocation for Private Internets: https://www.rfc-editor.org/rfc/rfc1918
-- RFC 4632, Classless Inter-domain Routing (CIDR): https://www.rfc-editor.org/rfc/rfc4632
-- RFC 6890, Special-Purpose IP Address Registries: https://www.rfc-editor.org/rfc/rfc6890
-- RFC 5737, IPv4 Address Blocks Reserved for Documentation: https://www.rfc-editor.org/rfc/rfc5737
-- RFC 4193, Unique Local IPv6 Unicast Addresses: https://www.rfc-editor.org/rfc/rfc4193
-- `man 8 ip-route` and `man 8 ip-address` (iproute2): https://man7.org/linux/man-pages/man8/ip-route.8.html
-- `man 1 hostname`, for what `-I` prints: https://man7.org/linux/man-pages/man1/hostname.1.html
-- Python's `ipaddress` module: https://docs.python.org/3/library/ipaddress.html
-- Next: [07 · DNS: names to addresses](07-dns.md)
+- [RFC 1918](https://www.rfc-editor.org/rfc/rfc1918): Address Allocation for Private Internets
+- [RFC 4632](https://www.rfc-editor.org/rfc/rfc4632): Classless Inter-domain Routing (CIDR)
+- [RFC 6890](https://www.rfc-editor.org/rfc/rfc6890): Special-Purpose IP Address Registries
+- [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737): IPv4 Address Blocks Reserved for Documentation
+- [RFC 4193](https://www.rfc-editor.org/rfc/rfc4193): Unique Local IPv6 Unicast Addresses
+- `man 8 ip-route` and `man 8 ip-address` (iproute2), also at
+  [man7.org](https://man7.org/linux/man-pages/man8/ip-route.8.html)
+- `man 1 hostname`, for what `-I` prints, also at
+  [man7.org](https://man7.org/linux/man-pages/man1/hostname.1.html)
+- [Python's `ipaddress` module](https://docs.python.org/3/library/ipaddress.html)
+
+**Next:** [07 · DNS: names to addresses](07-dns.md)

@@ -28,7 +28,7 @@ nav:
       - guide/08-prove.md
       - guide/09-deploy.md
       - guide/10-day-two.md
-  - How it works:
+  - Architecture:
       - architecture/overview.md
       - architecture/walkthrough.md
       - architecture/code-map.md

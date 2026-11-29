@@ -69,8 +69,8 @@ Two details worth knowing:
 ## Pushing without git
 
 `demo push` commits through Gitea's contents API: it creates the repository `pkgs/demo` (with
-Actions on) when it is missing, lists the repository tree, compares each
-local file's git blob SHA with what is there, and sends only the changed files in one commit.
+Actions on) when it is missing, lists the repository tree, compares each local file's git blob SHA
+with what is there, and sends only the changed files in one commit.
 The laptop needs no git binary and no clone. For your own projects, normal `git push` over
 HTTPS or SSH (port 2222) is the expected way; the demo avoids it only to keep the laptop's
 requirements at "Python and ssh".

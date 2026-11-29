@@ -107,8 +107,8 @@ then runs `gitea setup` (new CA, new certificate, Gitea restarted), pushes a new
 image, and runs `infra setup` for every infrastructure that was set up, which rewrites the CA
 on every node, in the system trust store, pip, npm, apt, Docker and k3s, and restarts the
 runner. Applications keep running. Images that copied the old CA into themselves (every image
-built `FROM config`) keep working against the new Gitea only until they are rebuilt, so
-rebuild them.
+built with `COPY --from=config`) still run, but the tools inside them no longer trust Gitea's
+new certificate, so rebuild them.
 
 ## Named exceptions: changing the allow list, reading the log
 
@@ -143,7 +143,7 @@ Every request line names the host and port asked for; every refusal names the ho
 bodies of HTTPS requests are not there, because the proxy never sees them. The log is rotated
 weekly and kept eight weeks (`/etc/logrotate.d/tinyproxy`). `outpost hosts --refresh` copies the
 last 20 lines into `state/hosts/<alias>.json`, the Machines page and the proof report.
-`outpost proxy verify` re-runs the checks.
+`outpost proxy verify` runs the egress proxy's verifications again.
 
 ## The evidence: `outpost report`
 

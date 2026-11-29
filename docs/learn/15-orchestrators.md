@@ -203,10 +203,10 @@ The demo's [`stack.yml`](../../outpost/templates/workspace/demo/stack.yml) shows
 ```
 
 That is how a Swarm service gets the egress proxy's variables. The Docker client config that gives
-`docker run` containers the proxy (chapter 14) does not apply, because `docker stack deploy` creates
+`docker run` containers the egress proxy (chapter 14) does not apply, because `docker stack deploy` creates
 services, not containers. `stack deploy` reads `env_file` on the node that runs it (the manager, in the
-demo's workflow), and a missing file is an error, so `outpost infra setup` always writes it, as a comment only when there is no proxy
-([`node/proxy_settings.py`](../../outpost/infra/node/proxy_settings.py)).
+demo's workflow), and a missing file is an error. So `outpost infra setup` always writes it, as a
+comment only when there is no proxy ([`node/proxy_settings.py`](../../outpost/infra/node/proxy_settings.py)).
 
 ### k3s: the server, then the agents
 
@@ -275,13 +275,14 @@ that says `image: alpine:3.20` asks Docker Hub and fails at the seal, while
 `gitea.lab/pkgs/library/alpine:3.20` works. The verification `registries.yaml points at gitea` greps
 for the Gitea name.
 
-### The proxy for pods: a ConfigMap
+### The egress proxy for pods: a ConfigMap
 
 The module docstring explains why the k3s unit never gets `HTTPS_PROXY`: "proxy variables there would
 make containerd pull images through the proxy". Pods opt in instead. `configmap_yaml()` builds
-the ConfigMap `outpost-proxy` in `default`, and `apply_configmap()` pipes it into
-`k3s kubectl apply -f -`, which changes nothing when it is the same, or deletes it when there is no
-proxy. The demo's [`k8s.yml`](../../outpost/templates/workspace/demo/k8s.yml) takes it, optionally:
+the ConfigMap `outpost-proxy` in the `default` namespace. `apply_configmap()` pipes it into
+`k3s kubectl apply -f -`, which changes nothing when the ConfigMap is already the same. When there is
+no proxy, it deletes the ConfigMap instead. k3s setup calls it, and so does `outpost proxy setup` for
+every k3s infrastructure already set up. The demo's [`k8s.yml`](../../outpost/templates/workspace/demo/k8s.yml) takes it, optionally:
 
 ```yaml
           envFrom:   # the egress proxy's variables, when `outpost proxy setup` made the ConfigMap
@@ -389,7 +390,7 @@ Lesson: when you change *how* something fails, check who was timing the failure.
    implement it, extend `test_swarm_init_and_join` in `tests/test_infra.py` (it already shows how a
    `FakeHost` answers `join-token`).
 4. `configmap_yaml()` quotes every value with `json.dumps`. Write a test in `tests/test_proxy.py`, next
-   to `test_configmap_and_verify_lines`, that gives the proxy a `NO_PROXY` value with a `:` and a `#`
+   to `test_configmap_and_verify_lines`, that gives the egress proxy a `NO_PROXY` value with a `:` and a `#`
    in it and checks that `yaml.safe_load` of the result gives the value back unchanged. Then show what
    breaks if you remove the `json.dumps`.
 5. An agent is installed with `agent --resolv-conf ...` and no `--node-ip`, while the server gets

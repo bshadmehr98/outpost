@@ -256,6 +256,9 @@ Not checked, and worth knowing:
         log("warning: the box is not signed (no manifest.sig), so its signature is not checked")
   ```
 
+  A signed box is also uploaded with only a warning when the laptop has no `pki/box.pub` to check it
+  with.
+
 - The pinned downloads in [`versions.py`](../../outpost/versions.py) have versions but no sha256:
   [`fetch/files.py`](../../outpost/fetch/files.py) calls `http.download(url, dest)` without one. TLS
   to GitHub or dl.gitea.com is the only check.
@@ -356,7 +359,7 @@ ssh -F lab/ssh_config lab-gitea "curl -sk -o /dev/null -w '%{http_code}\n' -H @-
 ssh -F lab/ssh_config lab-node-1 'bash -c "sleep 30; true" demo --password=hunter2 & sleep 1; ps -ef | grep [h]unter2'
 ```
 
-You will see the made-up password at least twice: in the `bash` you started, and in the shell that sshd
+The command returns when the `sleep 30` ends. You will see the made-up password at least twice: in the `bash` you started, and in the shell that sshd
 started to run this very command line. That second one is why Outpost sends its scripts on ssh's stdin
 (`bash -s`) instead of on the ssh command line.
 

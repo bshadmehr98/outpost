@@ -19,9 +19,11 @@ script sent over ssh, which you can read in the source ("The laptop is the contr
 [design/decisions.md](../../design/decisions.md)). Even Gitea's HTTP API is reached through ssh, by
 a tunnel.
 
-So ssh is the floor that everything else in this course stands on. Outpost calls the `ssh` and `scp`
-programs in exactly two places, and wraps them in a class, `Host`, that every other module uses. To
-read any setup code you must know what `host.run(...)` does underneath, and what can go wrong there.
+So ssh is the floor that everything else in this course stands on. Outpost reaches servers through
+one package, `outpost/ssh/`: a class `Host` runs commands and copies files (it starts `ssh` in one
+place and `scp` in one other), and a class `Tunnel` forwards a port. Every other module uses these.
+To read any setup code you must know what `host.run(...)` does underneath, and what can go wrong
+there.
 
 ## The idea
 
@@ -92,15 +94,16 @@ name `gitea-1` is an **alias**; Outpost's `servers.yml` names servers only by al
 can do (jump hosts with `ProxyJump`, odd ports, certificates) works with Outpost too, without Outpost
 knowing about it.
 
-Two rules worth knowing. For each option, ssh uses the **first value it finds**: the command line
+Two rules worth knowing. For most options, ssh uses the **first value it finds**: the command line
 first, then the config file from top to bottom. So general `Host *` blocks go at the end. And `-F
-file` tells ssh to read another config file instead of `~/.ssh/config`.
+file` tells ssh to read that config file instead of `~/.ssh/config` (it then skips the system-wide
+`/etc/ssh/ssh_config` too).
 
 ### What `ssh server command` really does
 
 When you give ssh a command, it does not run that command directly. It sends the command line as **one
-string** to sshd, and sshd runs it with the user's login shell: `$SHELL -c 'the string'`. Two
-consequences:
+string** to sshd, and sshd runs it with the user's login shell (the one named in `/etc/passwd`), as
+`shell -c 'the string'`. Two consequences:
 
 - **Quoting happens twice.** Your local shell parses the line first, then the remote shell parses what
   is left. `ssh s echo $HOME` prints your laptop's home; `ssh s 'echo $HOME'` prints the server's.
@@ -152,7 +155,9 @@ The password question is a problem for a tool, for the same reason as above. Two
   fails at once with "sudo: a password is required" and exit 1.
 
 sudo also leaves a trace: it sets `SUDO_USER` to the name of the user who called it. Outpost uses that
-in two places, as you will see.
+in two places: the egress log records who opened or closed the seal
+([`egress.py`](../../outpost/egress.py)), and Docker setup adds that user to the `docker` group
+([`infra/node/docker.py`](../../outpost/infra/node/docker.py)).
 
 ### Port forwarding
 
@@ -193,6 +198,9 @@ whole project. Its files:
 - [`markers.py`](../../outpost/ssh/markers.py): telling "ssh failed" from "the command failed"
 - [`tunnel.py`](../../outpost/ssh/tunnel.py): `Tunnel`, an `ssh -N -L` for the length of a `with` block
 - [`errors.py`](../../outpost/ssh/errors.py): `Result`, `SshError`, `Unreachable`, `CommandFailed`
+- [`commands.py`](../../outpost/ssh/commands.py): the shell commands `Host` sends, such as the one
+  that finds the server's address
+- [`permissions.py`](../../outpost/ssh/permissions.py): a file's owner and mode, in words, for the logs
 
 ### The options
 
@@ -451,8 +459,10 @@ afterwards every mistake looks like the network.
    test in [`tests/test_lab.py`](../../tests/test_lab.py) checks the options, and does it still pass?
    What does `ServerAliveCountMax` do with it (`man ssh_config`)?
 4. **sudo with a password.** Using the user `ada` from "Try it", remove `/etc/sudoers.d/ada` and point a
-   `Host` at ada (a second ssh config file with `User ada`). Run `host.run("id -u")`. Which error do
-   you get, `Unreachable` or `CommandFailed`, and why is that the right one?
+   `Host` at ada (a second ssh config file with `User ada`). Run
+   `host.run("id -u", raise_on_failure=True)`. Which error do you get, `Unreachable` or
+   `CommandFailed`, and why is that the right one? What does `host.run("id -u")` return without
+   `raise_on_failure`?
 5. **Where is the DEBUG log?** Every ssh and scp call is logged at DEBUG on the `outpost.ssh` logger,
    but nothing in `outpost/cli/` configures logging, so the CLI never shows it. Design a small change
    (an environment variable, or a flag in [`cli/main.py`](../../outpost/cli/main.py)) that turns it on,

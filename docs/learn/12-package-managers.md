@@ -107,7 +107,8 @@ pool/main/c/curl/curl_7.88.1-10+deb12u8_amd64.deb the files
 ```
 
 - A **suite** (or distribution) is a release: `bookworm`, `bookworm-updates`, `noble`.
-- A **component** is a part of it: `main`, `contrib`, `non-free` on Debian; `main`, `universe` on Ubuntu.
+- A **component** is a part of it: `main`, `contrib`, `non-free`, `non-free-firmware` on Debian;
+  `main`, `restricted`, `universe`, `multiverse` on Ubuntu.
 - `Release` lists the hash and size of every `Packages` file. A `Packages` stanza has `Package`,
   `Version`, `Depends`, `Filename` and `SHA256` for one `.deb`.
 
@@ -146,12 +147,18 @@ checksums. A `.repo` file in `/etc/yum.repos.d/` has one `[section]` per reposit
 
 ```
 [outpost-rocky9]
+name=Outpost rocky9 (Gitea)
 baseurl=https://gitea.internal/api/packages/pkgs/rpm/rocky9
-gpgcheck=1          # check each package's own signature
-repo_gpgcheck=0     # do not ask for a signature on repomd.xml
+enabled=1
+gpgcheck=1
+repo_gpgcheck=0
 gpgkey=file:///etc/outpost/gitea-rpm.asc
 sslcacert=/etc/outpost/ca.crt
 ```
+
+`gpgcheck=1` checks each package's own signature with the key in `gpgkey`; `repo_gpgcheck=0` does
+not ask for a signature on `repomd.xml`; `sslcacert` is the CA for HTTPS. (A `.repo` file has no
+comments at the end of a line: `#` starts a comment only at the start of one.)
 
 RPM dependencies go beyond package names: files (`/usr/bin/python3`), capabilities a package
 `Provides`, weak dependencies (`Recommends`), and on RHEL 8 and 9, modules that hide some versions.
@@ -221,8 +228,9 @@ so the box holds glibc wheels; a `python:3.12-alpine` base would need sdists or 
     sdist = _pip(run, download + [spec, "--no-deps", "--no-binary=:all:"])
 ```
 
-`--no-deps` is forced by pip's rule above. The price: an sdist's own dependencies are not fetched.
-From a lockfile that is fine, because every dependency is a line of its own.
+This second command has no target flags, so pip would resolve the sdist's dependencies for the
+laptop, not for the server; `--no-deps` stops that. The price: an sdist's own dependencies are not
+fetched. From a lockfile that is fine, because every dependency is a line of its own.
 
 ### Lockfiles
 
@@ -389,10 +397,10 @@ as the group, each `[outpost-<distro>]` section sees only its own.
 `outpost.list` only if `curl -fsI` (a HEAD) found its `Release`. Gitea 28.2 routes the Debian
 registry's `dists/` files for GET only, so every HEAD got 405 and every apt node got an *empty*
 `outpost.list`. Nothing noticed: the verification looked for sources pointing elsewhere and found
-none, and the index verification ran `apt-get update | tail -3`, whose status is `tail`'s. The probe is now a
-GET, the sources verification needs at least one Gitea source per family, and the index verification takes the
-tool's own status. Lessons: probe with the request the client will make; every "only X" verification needs
-an "at least one X" half. (Today the apk and rpm probes in `os_packages.py` still use `curl -fsI`;
+none, and the index verification ran `apt-get update | tail -3`, whose status is `tail`'s. The
+probe is now a GET, the sources verification needs at least one Gitea source per family, and the
+index verification takes the tool's own status. Lessons: probe with the request the client will
+make; every "only X" verification needs an "at least one X" half. (Today the apk and rpm probes in `os_packages.py` still use `curl -fsI`;
 Gitea's Alpine and RPM registries answer HEAD, but the first lesson says a GET would be safer.)
 
 ## Exercises
@@ -400,8 +408,9 @@ Gitea's Alpine and RPM registries answer HEAD, but the first lesson says a GET w
 1. Pick a package with compiled code (`numpy`, `pydantic-core`) and list its wheel names on PyPI.
    Which would `wheel_flags("3.12", "arm64")` accept, and which not?
 2. Add `musllinux_1_2_x86_64` and `musllinux_1_2_aarch64` to the pip platforms in `versions.py`, so
-   Alpine-based Python images get wheels. Update the platform count that `test_pypi_command_flags` in
-   `tests/test_fetch.py` checks, and think about what else changes (does pip pick one wheel or both?).
+   Alpine-based Python images get wheels. `test_pypi_command_flags` in `tests/test_fetch.py` counts
+   the platforms from `versions.py`; add an assert that the musllinux tag is passed, and think about
+   what else changes (does pip pick one wheel or both?).
 3. `parse_requirements` skips `--hash=sha256:...` options. Keep them: return specs with their hashes
    and pass `--require-hashes` to pip when every spec has one. Test it in `tests/test_lockfiles.py`.
 4. Make the apk and rpm probes in `os_packages.py` use GET, like the apt one, and check the script

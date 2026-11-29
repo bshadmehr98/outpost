@@ -40,7 +40,8 @@ Three roles:
   your lockfiles, downloads what they list into a folder called the *box*, and talks to the
   servers over plain SSH. Nothing is installed on it except Outpost itself.
 - **Gitea** is one static binary on one server. Besides git hosting it ships package registries
-  for PyPI, npm, Debian, container images and generic files, and a CI system (Gitea Actions).
+  for PyPI, npm, Debian, Alpine, RPM, container images and generic files, and a CI system
+  (Gitea Actions).
   So it stands in for pypi.org, npmjs.org, deb.debian.org, Docker Hub and GitHub at once. Outpost
   calls it *the local internet*.
 - **Nodes** are the servers that build and run your software, as Docker Compose hosts, a Docker

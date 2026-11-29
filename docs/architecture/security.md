@@ -39,7 +39,7 @@ Gitea, and cannot get anything from outside Gitea.** This page is the precise ve
 - **The laptop is trusted and online.** It holds every private key and it is where fetch
   happens. Protect `secrets/`; `outpost pki rotate` replaces the CA if it leaks.
 - **OS security updates are mirrored only for the packages you list** in `needs/os-updates.yml`
-  and installed by `outpost infra upgrade`. A distro mirror is tens of gigabytes and out of scope.
+  (`outpost init` puts an `os-updates.yml.example` there) and installed by `outpost infra upgrade`. A distro mirror is tens of gigabytes and out of scope.
 - **What an allowed name is used for.** With an egress proxy, every workload that sets `HTTPS_PROXY`
   can reach every allowed name, for any request; the proxy sees names, not callers or content
   (TLS stays end to end). An allowed name that hosts user content (a whole CDN, `*.amazonaws.com`)

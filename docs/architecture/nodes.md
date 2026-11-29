@@ -2,8 +2,8 @@
 
 A node is any server in an infrastructure. `outpost infra setup` gives every node the same
 base, then adds the runtime for its type, then installs the Actions runner on the first node, and
-ends with verify. Everything is a file or a systemd unit you can read
-on the server; nothing is a daemon of Outpost's own.
+ends with verify. Everything is a file or a systemd unit you can read on the server; nothing is a
+daemon of Outpost's own.
 
 ## The base, on every node
 
@@ -53,8 +53,9 @@ Stream (anything unrecognised is treated as apt). It fetches Gitea's signing key
 sources (moved aside, not deleted), and writes the Gitea source. The node's own distro or branch is
 tried along with what the last upload recorded (`state/upload.json`), and a probe asks Gitea for
 each one first (`dists/<distro>/Release`, `APKINDEX.tar.gz`, `repodata/repomd.xml`), so only what
-Gitea actually serves is written. The trust part of step 2 works on all three: Debian and Alpine have `update-ca-certificates` reading
-`/usr/local/share/ca-certificates/`, the RHEL family has `update-ca-trust`.
+Gitea actually serves is written. The trust part of step 2 works on all three families: Debian
+and Alpine have `update-ca-certificates` reading `/usr/local/share/ca-certificates/`, the RHEL
+family has `update-ca-trust`.
 
 ## DNS for containers
 
@@ -92,8 +93,8 @@ Docker's static binaries (`docker-<version>.tgz`, from Gitea's generic registry)
 into `/usr/local/bin`, with a systemd unit `/etc/systemd/system/docker.service` for `dockerd`
 ordered after `outpost-egress.service`. Another Docker version is replaced. The group `docker` is
 made, and the ssh user that ran `sudo` joins it. The Compose and buildx CLI plugins go to
-`/usr/local/lib/docker/cli-plugins/`, each unless it is at the pinned version. Nodes of a Compose infrastructure do not
-know about each other; each is a place to run `docker compose up`.
+`/usr/local/lib/docker/cli-plugins/`, each unless it is at the pinned version. Nodes of a Compose
+infrastructure do not know about each other; each is a place to run `docker compose up`.
 
 Extra verifications: `docker running`, `docker at pinned version`, `compose at pinned version`,
 `compose plugin`, `buildx plugin`, `docker trusts and reaches gitea registry` (`certs.d` has the CA
@@ -106,8 +107,9 @@ Docker as above on every node. The first node runs `docker swarm init --advertis
 (plus `args:` from `servers.yml`); the others join as workers with the worker token
 (`docker swarm join --token <token> <manager ip>:2377`). A node already in a swarm is left as it
 is. In an infrastructure of more than one node, every node's IP is added to the allow list, so
-the overlay network (2377, 7946, 4789) is not sealed. A service scheduled on any node pulls its image from Gitea by its Gitea name
-(`gitea.lab/pkgs/library/alpine:3.20`); every node trusts the same CA.
+the overlay network (2377, 7946, 4789) is not sealed. A service scheduled on any node pulls its
+image from Gitea by its Gitea name (`gitea.lab/pkgs/library/alpine:3.20`); every node trusts the
+same CA.
 
 Extra verifications: the Compose ones without `compose plugin` and `buildx plugin`, plus
 `swarm active`.
@@ -125,9 +127,8 @@ Extra verifications: the Compose ones without `compose plugin` and `buildx plugi
 k3s, `registries.yaml` included, is installed only when the pinned version is not there yet.
 
 The first node is the server; setup waits until the node is `Ready` and the default service
-account exists. Further nodes are agents joined with `K3S_URL=https://<server ip>:6443` and `K3S_TOKEN`, the
-server's node token.
-Application images are pulled by containerd from Gitea by their Gitea name, so a manifest says
+account exists. Further nodes are agents joined with `K3S_URL=https://<server ip>:6443` and
+`K3S_TOKEN`, the server's node token. Application images are pulled by containerd from Gitea by their Gitea name, so a manifest says
 `image: gitea.lab/pkgs/library/alpine:3.20`; a bare `alpine:3.20` would ask Docker Hub and be
 rejected by the seal. The lab passes `--kubelet-arg=eviction-hard=...` through `args:`
 because the kubelet's default of "evict below 10 % free disk" is often true on a laptop.
@@ -147,8 +148,8 @@ reports `ok` or the last line of the command's output. The list is in `outpost/i
 (every node), `outpost/infra/proxy/verify.py` (with an egress proxy), each type module
 (`verifications`) and `outpost/infra/runner.py` (`actions runner active`, `runner at pinned
 version`, both passing on a node without a runner). The result goes to `state/verify-<name>.json`.
-It only reads; it never fixes. If a line is not `ok`, run setup again and
-read its log.
+It only reads; it never fixes. If a line is not `ok`, run setup again and read its log. The
+`... at pinned version` names end with the version from `outpost/versions.py`.
 
 Every node runs these: `gitea in /etc/hosts`, `gitea name restored at boot`, `gitea reachable
 with trusted TLS` (with `--cacert`), `system trust store has the CA` (without it), `pip points at
