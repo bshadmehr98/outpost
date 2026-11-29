@@ -211,9 +211,6 @@ valid `servers.yml`) or only the workspace (needs a `servers.yml`, but works whi
 | `gitea info` | system | prints `state/gitea.json` and the server's seal status | nothing | Gitea was never set up |
 | `gitea backup [--out DIR] [--keep-on-server]` | system | stops Gitea, archives `/var/lib/gitea/data` and `/etc/gitea`, starts it, copies the archive to the laptop | `backups/gitea-<name>-<stamp>.tar.gz`, `state/backup.json` | Gitea is not installed |
 | `gitea restore <archive>` | system | checks the archive (its sha256 against `state/backup.json` for the same file name, then `tar -tzf` on the server), copies it up, keeps the current data and `/etc/gitea` aside, extracts, puts the laptop's certificate back, starts Gitea, checks the token; puts the data and config from before back when a step after that fails | `state/gitea.json` (`restored_from`, `restored_at`) | the archive is missing, differs from the recorded sha256 or cannot be read; Gitea is not installed; or the extraction or the start failed (the old data is then back) |
-| `upload [source ...]` | system | checks the box, pushes every kind, builds and pushes the config image (§4.4) | `state/upload.json` | a source is missing, the signature or manifest does not match |
-
-| `gitea restore <archive>` | system | copies the archive up, moves the current data aside, extracts, puts the laptop's certificate back, starts Gitea, checks the token | `state/gitea.json` (`restored_from`, `restored_at`) | the archive is missing, or Gitea is not installed |
 | `upload [source ...] [--allow-unsigned]` | system | checks the box, pushes every kind, builds and pushes the config image (§4.4) | `state/upload.json` | a source is missing, the signature or manifest does not match, or a box from elsewhere is unsigned or cannot be checked (without `--allow-unsigned`) |
 | `infra setup <name>` | system | every node: prepare, runtime; the runner on the first node; then verify (§4.5) | `state/infra-<name>.json`, `state/verify-<name>.json`, `state/hosts/` | a step failed, or a verification failed |
 | `infra verify <name>` | system | runs the verifications on every node; changes nothing on them | `state/verify-<name>.json`, `state/hosts/` | a verification failed |
@@ -276,19 +273,14 @@ them. Runners belong to the organisation, which is why the API token needs no ad
 
 1. Every source must exist. A folder is used as it is; `tar.xz` files are unpacked into a temporary
    folder (paths that would land outside it are refused).
-2. **Signature**: valid goes on; invalid stops with an error; no `manifest.sig`, or no
-   `pki/box.pub`, prints a `warning:` line and goes on.
-3. Work out the Gitea and proxy endpoints; open the ssh tunnel to the Gitea server's port 443. Calls
-   to the tunnel (on 127.0.0.1) never use the laptop's `HTTP(S)_PROXY`; `fetch` does. The API client
-   sends Basic auth with the API token; the container registry works on its own copy of that `Http`,
-   so its bearer token never reaches an API call.
-4. **Manifest**: every file listed must be there with its sha256, before anything is sent.
-
 2. **Signature**: valid goes on; invalid stops with an error. No `manifest.sig`, or no
    `pki/box.pub` to check it: for the workspace's own `box/` (no source, or that folder) one line
    says so and it goes on; any other box stops with what to do, unless `--allow-unsigned`, which
    prints a `warning:` line and goes on.
-3. Work out the Gitea and proxy endpoints; open the ssh tunnel to the Gitea server's port 443.
+3. Work out the Gitea and proxy endpoints; open the ssh tunnel to the Gitea server's port 443. Calls
+   to the tunnel (on 127.0.0.1) never use the laptop's `HTTP(S)_PROXY`; `fetch` does. The API client
+   sends Basic auth with the API token; the container registry works on its own copy of that `Http`,
+   so its bearer token never reaches an API call.
 4. **Manifest**: every file listed must be there with its sha256, and every file under a kind's
    folder must be listed (the uploaders send every file of those folders), before anything is sent.
 5. Upload the kinds in this order: files, pypi, npm, apt, apk, rpm, images. Gitea answers 409 for a
@@ -476,9 +468,6 @@ and [../outpost/egress.py](../outpost/egress.py).
 | `/usr/local/sbin/outpost-egress`, `outpost-egress.service`, `/var/log/outpost-egress.log` | the seal (§8) |
 | the `git` package | installed with apt or dnf when missing |
 | `/var/tmp/outpost-backups/` | backup and restore archives, removed after the copy (unless `--keep-on-server`); the folder 0700 and owned by the ssh user, each archive 0600 |
-| `/var/lib/gitea/data.before-restore-<stamp>` | the data a restore replaced |
-
-| `/var/tmp/outpost-backups/` | backup and restore archives, removed after the copy (unless `--keep-on-server`) |
 | `/var/lib/gitea/data.before-restore-<stamp>`, `/etc/gitea.before-restore-<stamp>` | the data and config a restore replaced (the config copied with `cp -a`, so its modes stay); put back by the restore itself when it fails |
 
 With the egress proxy on the Gitea server, also §7.3.
@@ -507,12 +496,9 @@ and the type modules. Reference: [docs/architecture/nodes.md](../docs/architectu
 | rpm: `/etc/outpost/gitea-rpm.asc`, `/etc/yum.repos.d/outpost.repo`, `/etc/yum.repos.d.disabled/` | the key; one `[outpost-<distro>]` section per group (`gpgcheck=1`, `sslcacert`); the stock `*.repo` files moved aside | RHEL family |
 | `/usr/local/sbin/outpost-egress`, `outpost-egress.service`, `/var/log/outpost-egress.log` | the seal (§8) | always |
 | `/usr/local/bin/coredns`, `/etc/systemd/system/outpost-dns.service` | CoreDNS from Gitea | always, after the seal |
-| `/usr/local/bin/docker*`, `/etc/systemd/system/docker.service`, `/usr/local/lib/docker/cli-plugins/docker-{compose,buildx}`, group `docker` | Docker's static binaries and the plugins, from Gitea; the daemon is restarted when the binaries were replaced or `daemon.json` or the unit changed, and only then | compose, swarm |
+| `/usr/local/bin/docker*`, `/etc/systemd/system/docker.service`, `/usr/local/lib/docker/cli-plugins/docker-{compose,buildx}`, group `docker` | Docker's static binaries and the plugins, from Gitea; the daemon is restarted when the binaries were replaced, `daemon.json` or the unit changed, or it runs another version than the binaries, and only then | compose, swarm |
 | `/etc/rancher/k3s/registries.yaml`, `/var/lib/rancher/k3s/agent/images/k3s-airgap-images.tar.gz`, `/usr/local/bin/k3s`, the installer's `k3s.service` or `k3s-agent.service` | k3s from Gitea, installed with `INSTALL_K3S_SKIP_DOWNLOAD=true` and `--node-ip <the node's ip>` on the server and every agent; containerd trusts the CA for the Gitea name; no `docker.io` entry. `registries.yaml` is written on every setup and k3s restarted when it changed | k3s |
 | `/etc/rancher/k3s/outpost-install-exec` | the `INSTALL_K3S_EXEC` k3s was last installed with (mode 0600, never the token), written after the installer succeeds; the installer runs again when it differs | k3s |
-
-| `/usr/local/bin/docker*`, `/etc/systemd/system/docker.service`, `/usr/local/lib/docker/cli-plugins/docker-{compose,buildx}`, group `docker` | Docker's static binaries and the plugins, from Gitea; the daemon is restarted on a version change, and when it runs another version than the binaries | compose, swarm |
-| `/etc/rancher/k3s/registries.yaml`, `/var/lib/rancher/k3s/agent/images/k3s-airgap-images.tar.gz`, `/usr/local/bin/k3s`, the installer's `k3s.service` or `k3s-agent.service` | k3s from Gitea, installed with `INSTALL_K3S_SKIP_DOWNLOAD=true`; containerd trusts the CA for the Gitea name; no `docker.io` entry | k3s |
 | ConfigMap `default/outpost-proxy` | the proxy variables for pods (`envFrom`, optional) | k3s server, with a proxy (deleted without) |
 | `/usr/local/bin/gitea-runner`, `/etc/outpost/runner.yaml`, `/var/lib/outpost-runner/{.runner,work}`, `outpost-runner.service` | the Actions runner in host mode: capacity 1, no cache, labels `<infra>:host` (and `docker:host`) on its command line | first node of each infrastructure |
 | `/tmp/outpost-checks/<name>/` | a smoke check's folder, removed after the check | during `check` |
@@ -793,15 +779,10 @@ Tests: `tests/test_gitea_setup.py::test_the_token_is_never_on_a_command_line`,
 
 **G-14. Secrets stay in `secrets/`, mode 600 from their creation.** A secret file is never more open
 than 600, not even before its value is written. No state file, log line, error message or report
-holds a token, password or key.
-Tests: `tests/test_workspace.py::test_state_and_secrets` (mode 600),
-`test_a_secret_is_600_before_its_value_is_written`; `tests/test_box.py::test_signing`
-(the box key is 600). That no state file, log or report holds a secret: no test yet.
-
-**G-14. Secrets stay in `secrets/`, mode 600.** No state file, log line, error message or report
 holds a token, password or key. The debug logs (`--debug`) name a script by its first line, and no
 script that carries a secret has it there; HTTP lines drop the query and never show headers.
-Tests: `tests/test_workspace.py::test_state_and_secrets` (mode 600); `tests/test_box.py::test_signing`
+Tests: `tests/test_workspace.py::test_state_and_secrets` (mode 600),
+`test_a_secret_is_600_before_its_value_is_written`; `tests/test_box.py::test_signing`
 (the box key is 600); `tests/test_infra.py::test_no_script_that_carries_a_secret_shows_it_in_its_label`.
 That no state file or report holds a secret: no test yet.
 
@@ -963,7 +944,7 @@ Tests: `tests/test_needs.py::test_every_pinned_download_has_a_sha256_but_the_nam
 
 [../outpost/versions.py](../outpost/versions.py). Bump a version there, with its sha256 for each CPU
 type in `PINNED_SHA256` (from the project's published checksum file), then `fetch`, `upload` and set
-up again. Every file below has a sha256 pin but the Docker tgz (G-28).
+up again. Every file below has a sha256 pin but the Docker tgz (G-32).
 
 | piece | version | fetched when | from (default mirror) |
 |---|---|---|---|
@@ -999,7 +980,7 @@ The full list is [docs/reference/limits.md](../docs/reference/limits.md); the se
 design:
 
 - **The Docker static tgz has no sha256 pin.** Docker publishes no checksum for 29.9.2; every other
-  pinned download is checked (G-28). Python lockfile hashes are read as `name==version` and not
+  pinned download is checked (G-32). Python lockfile hashes are read as `name==version` and not
   checked (design/changes/0009, 4c).
 - **The swarm join token is on a command line** on the joining worker while `docker swarm join` runs
   (G-13).

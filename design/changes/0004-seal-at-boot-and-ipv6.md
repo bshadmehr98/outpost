@@ -2,7 +2,7 @@
 
 ## Status
 
-`accepted (asked for by the maintainer 2026-11-29)`. Built on the branch `fix/seal`.
+`implemented, unreleased` (asked for by the maintainer and merged in pull request #4, 2026-11-29).
 
 ## Context
 
@@ -226,7 +226,7 @@ Two new node verifications, after "egress script is the current one":
 
 | name | command | passes when |
 |---|---|---|
-| `egress seal starts before the network` | `systemctl show -p Before outpost-egress.service \| grep -q network-pre.target` | the loaded unit is the new one |
+| `egress seal starts before the network` | `output_contains("systemctl show -p Before --value outpost-egress.service", "network-pre.target")` | the loaded unit is the new one |
 | `ipv6 sealed too` | with `ip6tables`: `OUTPUT` and `FORWARD` jump to the chain in `filter` and `security`; without it: no interface but `lo` has IPv6 on | |
 
 "egress script is the current one" now greps for `ipv6_left_open`, which only the new script has, so

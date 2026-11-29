@@ -346,8 +346,8 @@ node unchanged.
 
 ## What went wrong here
 
-The first two are in the [CHANGELOG](../../CHANGELOG.md) and the commit that fixed them; the third
-is from [design/decisions.md](../../design/decisions.md) and the security page.
+The first three are in the [CHANGELOG](../../CHANGELOG.md) and the commit or record that fixed
+them; the last is from [design/decisions.md](../../design/decisions.md) and the security page.
 
 **A fresh fetch kept a stale signature.** `outpost pack` signs `manifest.json` and leaves
 `manifest.sig` in `box/`. A later `outpost fetch` wrote a new manifest but kept the old signature,

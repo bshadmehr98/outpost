@@ -289,7 +289,8 @@ decide whether to install, the daemon whether to restart.
 
 ```python
     client, daemon = _docker_versions(host)
-    if versions.DOCKER not in client:
+    binaries_replaced = versions.DOCKER not in client
+    if binaries_replaced:
         _install_docker_binaries(host, ctx, client, log)
     elif daemon != versions.DOCKER:
 ```
