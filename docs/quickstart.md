@@ -1,6 +1,6 @@
 # Quickstart
 
-The whole flow on one page. The [tutorial](tutorial/01-the-problem.md) explains every step;
+The whole flow on one page. The [guide](guide/01-the-problem.md) explains every step;
 this is for the second time.
 
 ```

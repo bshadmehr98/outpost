@@ -57,3 +57,11 @@ Things Outpost does not do, on purpose or not yet.
 - **Runners belong to the organisation** in `servers.yml` (`pkgs` by default), so repositories
   in that organisation can use them. The token Outpost keeps has no admin scope; registering
   instance-wide runners would need one.
+- **Pinned downloads carry no checksum.** `outpost/versions.py` pins the version and URL of Gitea,
+  Docker, Compose, buildx, CoreDNS, k3s and the runner, but not their sha256, so `fetch` trusts
+  the mirror's TLS for them. Images and npm tarballs from lockfiles are checked by digest; the box
+  as a whole is checked by its manifest and signature after that.
+- **The k3s installer is not pinned.** It is fetched from `get.k3s.io` (`k3s_install` in
+  `mirrors.yml`), which serves the current script, not one tied to the pinned k3s version.
+- **Certificates expire silently.** Gitea's certificate is valid for 825 days and the CA for ten
+  years; nothing warns before they run out. `outpost pki rotate` makes new ones.

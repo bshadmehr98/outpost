@@ -13,6 +13,7 @@ box/
     index.json               points at the manifest; remembers the original reference
     blobs/sha256/<digest>    manifest, config and compressed layers, verbatim
   pypi/                      wheels (and sdists when no wheel exists)
+    .requirements-py<version>.txt   the specs asked for, per Python version (upload skips it)
   npm/                       tarballs, named <name>-<version>.tgz
   apt/<distro>/              .deb files, the whole dependency tree
   apk/<branch>/              .apk files, the whole dependency tree (branch v3.20 for alpine:3.20)
@@ -25,37 +26,45 @@ box/
 `outpost/oci/` is a small, readable skopeo: it speaks the registry HTTP API directly.
 
 - **Pull:** GET the manifest with the standard `Accept` headers; when it is a multi-arch index,
-  pick `linux/amd64`; then GET every blob by digest and store it under `blobs/sha256/`. On a
-  401 the registry says where to obtain a token; Outpost fetches one and retries.
+  pick `linux/<arch>`, the CPU type from `arch:` in `servers.yml` (default `amd64`); then GET every
+  blob by digest and store it under `blobs/sha256/`. On a 401 the registry says where to obtain a
+  token; Outpost fetches one and retries. Docker Hub images come from the `docker` mirror in
+  `mirrors.yml`, others from their own registry. An image already in the box is skipped.
 - **Store:** the OCI image layout, which `docker`, `skopeo`, `crane` and containerd all read.
   The original reference (`python:3.12-slim`) is kept as an annotation in `index.json`.
-- **Push:** HEAD each blob on the target; upload only the missing ones with the chunked upload
-  API; PUT the manifest last. Gitea's container registry is a standard registry, so this is
-  the same code path for any target.
+- **Push:** HEAD each blob on the target; for each missing one, POST to start an upload, then
+  send the whole blob, streamed from disk, in one PUT with its digest; PUT the manifest last.
+  When no blob was new and the tag already points at this manifest, the manifest is not sent
+  again. Gitea's container registry is a standard registry, so this is the same code path for
+  any target.
 
-Not needing Docker on the laptop matters: `fetch` can run in a CI job or on a machine where
-Docker is not allowed, and images are stored by content digest, so a re-fetch costs nothing.
+Images need no Docker on the laptop: a `fetch --only images` can run in a CI job or on a
+machine where Docker is not allowed, and images are stored by content digest, so a re-fetch
+costs nothing. Only OS packages (below) need Docker.
 
 ## Wheels for another machine
 
-`fetch` runs `pip download` with `--only-binary=:all:`, the Python version from the needs file
-and the manylinux platform tags, so the laptop's own Python and OS do not matter. pip resolves
-dependencies against those constraints and downloads the whole set. A package with no wheel
-falls back to an sdist (built on the node at install time), which is fetched without its
+`fetch` runs `pip download` against the `pypi` mirror of `mirrors.yml`, with `--only-binary=:all:`,
+the Python version from the needs file and the manylinux platform tags for the CPU type, so the laptop's own Python and OS do not matter. pip resolves
+dependencies against those constraints and downloads the whole set. When that fails, each spec
+is tried alone, and a package with no wheel falls back to an sdist (built on the node at install time), which is fetched without its
 dependencies, so lockfiles remain the honest source.
 
 ## OS packages inside a container
 
 Debian packages can only be resolved by the distro's own apt against the distro's own index.
-So `fetch` starts a `debian:bookworm` (or `ubuntu:noble`) container, runs `apt-get update`,
+So `fetch` starts a `debian:bookworm` (or `ubuntu:noble`) container with `docker run --rm` and
+the box folder mounted at `/out`, writes `sources.list` from `mirrors.yml` (the release, its
+`-updates` and its `-security` archive), runs `apt-get update`,
 walks the dependency tree with `apt-cache depends` recursively, and `apt-get download`s every
 package in it, including the ones the container already has. The result installs on a slim
 image, a full image or a host, because nothing is assumed to be present.
 
 Alpine and the RHEL family work the same way with their own tools: an `alpine:3.20` container
-writes `/etc/apk/repositories` from `mirrors.yml`, runs `apk update` and `apk fetch --recursive
+writes `/etc/apk/repositories` (`main` and `community`) from `mirrors.yml`, runs `apk update` and `apk fetch --recursive
 -o /out`; a `rockylinux:9` (`almalinux:9`, `fedora:40`, `quay.io/centos/centos:stream9`)
-container gets a repo file built from `mirrors.yml`, installs `dnf-plugins-core` and runs
+container gets a repo file built from `mirrors.yml` (in place of its stock ones), installs
+`dnf-plugins-core` (where `dnf download` is a plugin) and runs
 `dnf download --resolve --alldeps --destdir /out`. All three use `--platform linux/<arch>` from
 `arch:` in `servers.yml`, so an arm64 system fetches aarch64 packages on an amd64 laptop.
 
@@ -68,16 +77,21 @@ group, and Outpost uses the distro as the group, so `rocky9` and `fedora40` meta
 ## Manifest, pack and signature
 
 `manifest.json` is written at the end of fetch and checked at the start of upload: a box
-whose files do not match is refused before anything is sent. `outpost pack` creates one
-`tar.xz` per kind in `dist/`, so each file stays under the 2 GB limit of GitHub release
-assets, and signs the manifest with an ed25519 key:
+whose files do not match is refused before anything is sent. Writing a new manifest removes
+an old `manifest.sig`, which signed the old one. `outpost pack` writes the manifest again and
+creates one `box-<kind>-<date>.tar.xz` per kind in `dist/` (`--out` picks another folder), so
+each file stays under the 2 GB limit of GitHub release assets, plus `box-manifest-<date>.tar.xz`
+with `manifest.json` and `manifest.sig`. It signs the manifest with an ed25519 key, made with
+`openssl` on the first pack:
 
 ```
 pki/box.pub          public key, committed; upload verifies with it
 secrets/box.key      private key, never committed; the fetch workflow gets it as a secret
 ```
 
-`outpost upload dist/*.tar.xz` unpacks into a temporary folder, verifies the signature when
-both `manifest.sig` and `pki/box.pub` exist, verifies the manifest, and uploads. The
+`outpost upload dist/*.tar.xz` unpacks into a temporary folder (a path that would land outside
+it is refused), checks the signature, verifies the manifest, and uploads. `upload` also takes the
+box folder itself. A signature that does not match `pki/box.pub` stops the upload; a box without
+`manifest.sig`, or a workspace without `pki/box.pub`, gets a warning and is uploaded. The
 [distribution reference](../reference/distribution.md) shows the GitHub workflow that produces
 a signed release every week.

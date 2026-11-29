@@ -59,7 +59,7 @@ Dockerfile refuses to build if the internet answers, and the page it serves meas
 internet on every request. The [security page](../architecture/security.md) lists exactly what
 is and is not guaranteed.
 
-## What you will do in this tutorial
+## What you will do in this guide
 
 You will build a small lab of four "servers" as Docker containers on your own machine, install
 Gitea on one, seal the other three as a Compose node, a two-node Swarm and a k3s server, and

@@ -17,19 +17,21 @@ markdown_extensions:
 nav:
   - Home: index.md
   - Quickstart: quickstart.md
-  - Tutorial:
-      - tutorial/01-the-problem.md
-      - tutorial/02-install.md
-      - tutorial/03-lab.md
-      - tutorial/04-needs-and-fetch.md
-      - tutorial/05-gitea.md
-      - tutorial/06-upload.md
-      - tutorial/07-nodes.md
-      - tutorial/08-prove.md
-      - tutorial/09-deploy.md
-      - tutorial/10-day-two.md
-  - Architecture:
+  - Guide:
+      - guide/01-the-problem.md
+      - guide/02-install.md
+      - guide/03-lab.md
+      - guide/04-needs-and-fetch.md
+      - guide/05-gitea.md
+      - guide/06-upload.md
+      - guide/07-nodes.md
+      - guide/08-prove.md
+      - guide/09-deploy.md
+      - guide/10-day-two.md
+  - How it works:
       - architecture/overview.md
+      - architecture/walkthrough.md
+      - architecture/code-map.md
       - architecture/box.md
       - architecture/gitea.md
       - architecture/nodes.md
@@ -37,7 +39,6 @@ nav:
       - architecture/proxy.md
       - architecture/ci.md
       - architecture/security.md
-      - architecture/target.md
   - Reference:
       - reference/cli.md
       - reference/servers.md
@@ -50,8 +51,29 @@ nav:
       - reference/distribution.md
       - reference/limits.md
   - Glossary: glossary.md
+  - Learn:
+      - learn/README.md
+      - learn/01-ssh.md
+      - learn/02-shell-scripts.md
+      - learn/03-systemd.md
+      - learn/04-users-and-permissions.md
+      - learn/05-files-the-system-rewrites.md
+      - learn/06-addresses-and-routes.md
+      - learn/07-dns.md
+      - learn/08-firewall.md
+      - learn/09-http-and-proxies.md
+      - learn/10-tls-and-pki.md
+      - learn/11-integrity.md
+      - learn/12-package-managers.md
+      - learn/13-container-images.md
+      - learn/14-containers-and-docker.md
+      - learn/15-orchestrators.md
+      - learn/16-ci-cd.md
+      - learn/17-python-for-systems-tools.md
+      - learn/18-testing-infrastructure-code.md
+      - learn/19-day-two.md
+      - learn/20-security.md
   - Development:
       - development/development.md
       - development/testing.md
-      - development/decisions.md
       - development/style.md

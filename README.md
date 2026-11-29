@@ -6,7 +6,7 @@
   <img alt="version 0.1" src="https://img.shields.io/badge/version-0.1-blue">
   <img alt="python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-3776ab">
   <img alt="dependencies: PyYAML only" src="https://img.shields.io/badge/dependencies-PyYAML%20only-success">
-  <img alt="tests: 272 unit, 29 integration" src="https://img.shields.io/badge/tests-272%20unit%20%C2%B7%2029%20integration-success">
+  <img alt="tests: unit and integration" src="https://img.shields.io/badge/tests-unit%20%C2%B7%20integration-success">
   <img alt="license MIT" src="https://img.shields.io/badge/license-MIT-lightgrey">
 </p>
 
@@ -58,8 +58,8 @@ own install, storage and upgrade path. Outpost's claim is that **one small tool 
 server are enough**, and that the result should be simple enough to understand in an
 afternoon:
 
-- Gitea is one static binary with built-in registries for PyPI, npm, Debian, container images
-  and plain files, plus git hosting and CI. It replaces five services.
+- Gitea is one static binary with built-in registries for PyPI, npm, Debian, Alpine, RPM,
+  container images and plain files, plus git hosting and CI. It replaces five services.
 - The laptop needs Python and `ssh`. The servers need `ssh` and nothing else.
 - The list of what a system needs becomes a file you can read, diff and review.
 - The firewall turns "we think it is offline" into "here is the table that says so".
@@ -100,7 +100,7 @@ afternoon:
   Gitea, `pki rotate` for the CA, `report` for one HTML page of evidence.
 - **A lab.** `outpost lab up` makes throwaway servers in Docker (systemd, sshd, real iptables),
   so the whole flow runs on one machine. The integration tests use the same lab.
-- **No framework.** About 12,900 lines of Python (with docstrings), standard library plus PyYAML.
+- **No framework.** About 13,000 lines of Python (with docstrings), standard library plus PyYAML.
   Servers get shell scripts and static binaries you can read in `outpost/infra/`.
 
 ## Try it in twenty minutes
@@ -127,6 +127,7 @@ Setup ends with a verification table for every node:
 Verifying dev
   lab-node-1: all good
     ok   gitea in /etc/hosts
+    ok   gitea name restored at boot
     ok   gitea reachable with trusted TLS
     ok   system trust store has the CA
     ok   pip points at gitea
@@ -138,16 +139,22 @@ Verifying dev
     ok   public internet rejected
     ok   egress seal survives reboot
     ok   routed traffic sealed too (containers, pods)
+    ok   egress script is the current one
+    ok   coredns at pinned version 1.15.0
+    ok   pip.conf unchanged
     ok   docker running
+    ok   docker at pinned version 29.9.2
+    ok   compose at pinned version 5.6.1
     ok   compose plugin
     ok   buildx plugin
     ok   docker trusts and reaches gitea registry
     ok   container egress hooked
     ok   actions runner active
+    ok   runner at pinned version 5.2.2
 ```
 
-With an `egress_proxy` in `servers.yml`, every node's table has three more lines, and
-`outpost proxy setup` prints the proxy host's own:
+With an `egress_proxy` in `servers.yml`, every node's table has three more lines (after the
+node's own, before Docker's), and `outpost proxy setup` prints the proxy host's own table:
 
 ```
     ok   proxy settings for programs that opt in
@@ -160,7 +167,7 @@ Then open `http://172.31.252.21:8000` (Compose), `:8080` (Swarm) or `http://172.
 The pipeline is at `https://172.31.252.10/pkgs/demo/actions`.
 
 With real servers, replace `lab up` by SSH aliases in `servers.yml`; nothing else changes.
-The [tutorial](docs/tutorial/01-the-problem.md) walks through every step and what it does on
+The [guide](docs/guide/01-the-problem.md) walks through every step and what it does on
 the servers.
 
 ## What you write
@@ -228,7 +235,7 @@ Five ideas carry the design:
    pip refuses HTTPS to a bare IP and containers cannot see `/etc/hosts`.
 
 The [architecture pages](docs/architecture/overview.md) have the long version, and
-[decisions](docs/development/decisions.md) records what we tried on the way, including the
+[decisions](design/decisions.md) records what we tried on the way, including the
 hole where k3s pods could reach the internet while the host could not, and how it was closed.
 
 ## The dashboard
@@ -336,13 +343,21 @@ versions in lockfiles and the box is the same each time; the manifest lets you c
 
 ## Documentation
 
-| | |
-|---|---|
-| [Quickstart](docs/quickstart.md) | the whole flow on one page |
-| [Tutorial](docs/tutorial/01-the-problem.md) | ten chapters: from the idea to a deployed app, on a lab or on real servers, with what happens on each server |
-| [Architecture](docs/architecture/overview.md) | [the box](docs/architecture/box.md), [Gitea](docs/architecture/gitea.md), [what a node runs](docs/architecture/nodes.md), [the seal](docs/architecture/egress.md), [CI](docs/architecture/ci.md), [what it proves](docs/architecture/security.md) |
-| [Reference](docs/reference/cli.md) | [commands](docs/reference/cli.md), [servers.yml](docs/reference/servers.md), [needs](docs/reference/needs.md), [Dockerfiles](docs/reference/dockerfiles.md), [checks](docs/reference/checks.md), [the workspace](docs/reference/workspace.md), [the dashboard](docs/reference/dashboard.md), [day two: backup, updates, rotation, evidence](docs/reference/maintenance.md), [mirrors and releases](docs/reference/distribution.md), [limits](docs/reference/limits.md) |
-| [Development](docs/development/development.md) | layout, [testing](docs/development/testing.md), [decisions and lessons](docs/development/decisions.md) |
+Start at [docs/index.md](docs/index.md). The docs come in two tracks.
+
+**Use and understand Outpost.** The [quickstart](docs/quickstart.md); [the guide](docs/guide/01-the-problem.md),
+ten chapters from the idea to a deployed app; [how it works](docs/architecture/overview.md), with a
+[walkthrough](docs/architecture/walkthrough.md) of three commands through the code and a
+[code map](docs/architecture/code-map.md); the [reference](docs/reference/cli.md); the [glossary](docs/glossary.md).
+
+**Learn.** [The course](docs/learn/README.md) teaches systems engineering from zero, with Outpost's
+own code as the example: ssh, systemd, routes and DNS, the kernel firewall, TLS and a private CA,
+package managers, container images, orchestrators, CI and security, with exercises on the lab and the
+real mistakes made along the way. It makes this repository a place to learn how such systems work,
+not only a tool to use.
+
+To change Outpost: [development](docs/development/development.md), [CONTRIBUTING.md](CONTRIBUTING.md),
+and [design/](design/README.md) for why it looks like this.
 
 The docs are Markdown with Mermaid diagrams and render on GitHub as they are. `mkdocs.yml`
 publishes them as a site: `uvx --with mkdocs-material mkdocs serve`.
@@ -374,11 +389,14 @@ outpost/
 tests/            unit tests with a fake SSH host and a fake Gitea speaking real HTTP
 tests/integration real Gitea container and Docker Hub; the full flow on the lab (fetch, a Gitea upgrade,
                   backup and restore, compose, swarm, k3s, the demo, a reboot, the dashboard's server side)
+docs/             the guide, how it works, the reference, and the course (docs/learn/)
+design/           why it looks like this: decisions, change records, history
+scripts/          check.sh (every gate), format.sh
 ```
 
 ```
-python -m pytest -q                                          # 272 tests, ~25 s, no network
-OUTPOST_INTEGRATION=1 python -m pytest -q tests/integration  # 29 tests, 30+ minutes; Docker and the internet
+scripts/check.sh                                             # format check, lint, types, unit tests and docs links; no network
+OUTPOST_INTEGRATION=1 python -m pytest -q tests/integration  # 30+ minutes; Docker and the internet
 ```
 
 ## Status and limits
@@ -391,12 +409,13 @@ rejected, deploys the demo to all three through Gitea Actions, restarts the serv
 that the seal and the applications come back.
 
 Pinned: Gitea 28.2.0, Docker 29.9.2, Compose 5.6.1, buildx 0.38.1, CoreDNS 1.15.0,
-k3s v1.37.1+k3s1, Gitea runner 5.2.2. Ubuntu and Debian hosts; amd64 tested, arm64 wired
-through but not yet run on ARM servers. One Gitea, no HA; backups are a command. Containers
+k3s v1.37.1+k3s1, Gitea runner 5.2.2. The lab's servers run Ubuntu 24.04; nodes on Alpine and
+the RHEL family are configured with apk and dnf but are not run end to end yet. amd64 tested, arm64
+wired through but not yet run on ARM servers. One Gitea, no HA; backups are a command. Containers
 stand in for servers in the tests, so a run on real virtual machines is the remaining step
 before a 1.0. [Limits](docs/reference/limits.md) lists what Outpost does not do, on purpose
 or not yet.
 
-Contributions welcome: the [development page](docs/development/development.md) explains the
-layout and the principles (files are the state; one module, one or two functions; no new
-dependency without a reason). MIT licensed.
+Contributions welcome: [CONTRIBUTING.md](CONTRIBUTING.md) says how, and the
+[development page](docs/development/development.md) explains the layout and the principles (files
+are the state; one idea per file; no new dependency without a reason). MIT licensed.

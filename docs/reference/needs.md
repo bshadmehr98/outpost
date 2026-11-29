@@ -1,21 +1,22 @@
 # needs/*.yml
 
-One file per project, or per purpose. All files are merged; duplicates are fine.
+One file per project, or per purpose. Every `needs/*.yml` and `needs/*.yaml` is merged; duplicates are fine.
+A `file:` path is relative to the needs file.
 
 ```yaml
 name: my-api                   # only for humans
-python: "3.12"                 # which Python the wheels are for (default 3.12)
+python: "3.12"                 # which Python the wheels are for (default 3.12); quote it: 3.10 unquoted is 3.1
 
 images:
   - python:3.12-slim           # Docker Hub names, with a tag; lands as <gitea>/pkgs/library/python:3.12-slim
   - ghcr.io/org/app:1.4        # other registries work too; lands as <gitea>/pkgs/org/app:1.4
 
 pypi:
-  - file: ../../my-api/uv.lock          # poetry.lock, uv.lock, Pipfile.lock, requirements*.txt
+  - file: ../../my-api/uv.lock          # poetry.lock, uv.lock, Pipfile.lock, requirements*.txt or *.in
   - httpx==0.27.0                        # or a pip spec; dependencies are resolved by pip
 
 npm:
-  - file: ../../my-web/package-lock.json   # pnpm-lock.yaml, yarn.lock (v1)
+  - file: ../../my-web/package-lock.json   # npm-shrinkwrap.json, pnpm-lock.yaml, yarn.lock (v1)
   - chalk@5.3.0                             # exact name@version; dependencies are NOT followed
 
 apt:                             # one block or a list of blocks
@@ -33,7 +34,7 @@ rpm:                             # the RHEL family; one block or a list of block
 files:                           # anything with a URL; stored in Gitea's generic registry
   - url: https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-linux-amd64
     name: jq
-    version: "1.7.1"
+    version: "1.7.1"            # optional; default latest
     filename: jq                 # optional; default is the last part of the URL
 ```
 

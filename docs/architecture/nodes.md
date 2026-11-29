@@ -1,24 +1,25 @@
 # What a node runs
 
 A node is any server in an infrastructure. `outpost infra setup` gives every node the same
-base, then adds the runtime for its type. Everything is a file or a systemd unit you can read
+base, then adds the runtime for its type, then installs the Actions runner on the first node, and
+ends with verify. Everything is a file or a systemd unit you can read
 on the server; nothing is a daemon of Outpost's own.
 
 ## The base, on every node
 
 | path | what | step |
 |---|---|---|
-| `/etc/hosts` | `172.31.252.10 gitea.lab`; `outpost-hosts.service` puts the line back at every boot (cloud-init and Docker rewrite the file) | 1 name |
-| `/etc/outpost/ca.crt` | the CA; also in `/usr/local/share/ca-certificates/` (trust store) | 2 trust |
-| `/etc/pip.conf` | `index-url` and `cert` → Gitea | 3 clients |
-| `/etc/npmrc`, `/usr/local/etc/npmrc` | `registry` and `cafile` → Gitea | 3 |
-| `/etc/apt/apt.conf.d/99outpost` | `Acquire::https::CaInfo` → the CA | 3 |
-| `/etc/docker/daemon.json` | `dns: [<node ip>]`; no `registry-mirrors`, images are named by their Gitea copy | 3 |
-| `/etc/docker/certs.d/gitea.lab/ca.crt` | the CA for Docker's registry client, so `gitea.lab/pkgs/...` pulls are trusted | 3 |
-| `/etc/profile.d/outpost.sh` | `PIP_INDEX_URL`, `NPM_CONFIG_REGISTRY` and their CA variables for shells | 3 |
+| `/etc/hosts` | `172.31.252.10 gitea.lab`; `/usr/local/sbin/outpost-hosts` and its `outpost-hosts.service` put the line back at every boot, after cloud-init and before CoreDNS, Docker and k3s (cloud-init and Docker rewrite the file) | 1 name |
+| `/etc/outpost/ca.crt` | the CA; also copied into the trust store (`/usr/local/share/ca-certificates/` on Debian, Ubuntu and Alpine, `/etc/pki/ca-trust/source/anchors/` on the RHEL family) | 2 clients and trust |
+| `/etc/pip.conf` | `index-url` and `cert` → Gitea | 2 |
+| `/etc/npmrc`, `/usr/local/etc/npmrc` | `registry` and `cafile` → Gitea | 2 |
+| `/etc/apt/apt.conf.d/99outpost` | `Acquire::https::CaInfo` → the CA | 2 |
+| `/etc/docker/daemon.json` | `dns: [<node ip>]`; no `registry-mirrors`, images are named by their Gitea copy | 2 |
+| `/etc/docker/certs.d/gitea.lab/ca.crt` | the CA for Docker's registry client, so `gitea.lab/pkgs/...` pulls are trusted | 2 |
+| `/etc/profile.d/outpost.sh` | `PIP_INDEX_URL`, `NPM_CONFIG_REGISTRY` and their CA variables for shells | 2 |
 | `/etc/outpost/gitea-apt.asc` | Gitea's apt signing key | 4 os packages (Debian, Ubuntu) |
 | `/etc/apt/sources.list.d/outpost.list` | one `deb` line per distro Gitea serves | 4 |
-| `/etc/apt/sources.disabled/` | where the stock sources were moved | 4 |
+| `/etc/apt/sources.disabled/` | where the stock sources were moved (`sources.list` and everything in `sources.list.d/`) | 4 |
 | `/etc/apk/keys/pkgs@<fingerprint>.rsa.pub` | Gitea's Alpine signing key, under the name it signs with | 4 os packages (Alpine) |
 | `/etc/apk/repositories` | one line per branch Gitea serves; the stock file is parked as `repositories.disabled` | 4 |
 | `/etc/outpost/gitea-rpm.asc` | Gitea's RPM signing key | 4 os packages (RHEL family) |
@@ -26,13 +27,21 @@ on the server; nothing is a daemon of Outpost's own.
 | `/etc/yum.repos.d.disabled/` | where the stock `*.repo` files were moved | 4 |
 | `/usr/local/sbin/outpost-egress`, `outpost-egress.service` | the seal and its boot unit ([egress](egress.md)) | 5 seal |
 | `/var/log/outpost-egress.log` | every seal and open, with who and why | 5 |
-| `/usr/local/bin/coredns`, `/etc/outpost/Corefile`, `outpost-dns.service` | DNS for containers | 6 dns |
-| `/etc/outpost/resolv.conf` | `nameserver <node ip>`, handed to k3s | 6 |
-| `/usr/local/bin/gitea-runner`, `/etc/outpost/runner.yaml`, `/var/lib/outpost-runner/`, `outpost-runner.service` | the Actions runner, first node only ([ci](ci.md)) | 8 runner |
-| `/etc/outpost/proxy.env` | the egress proxy's `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` (both cases) and `OUTPOST_PROXY_ALLOWED`, for `env_file:` and scripts; a comment only when there is no proxy, so `env_file:` can always name it | 3 |
-| `/etc/profile.d/outpost.sh`, `/etc/environment` | with an egress proxy, also its variables (exports for shells, `KEY=value` lines for ssh sessions) | 3 |
-| `/root/.docker/config.json`, `/var/lib/outpost-runner/.docker/config.json` | with an egress proxy, `proxies.default`: the Docker CLI hands the variables to `docker run` containers and `docker build`. Merged, so `auths` from `docker login` stay; nothing on the daemon | 3 |
+| `/usr/local/bin/coredns` | CoreDNS, from Gitea's generic registry | 6 dns |
+| `/etc/outpost/Corefile`, `outpost-dns.service` | DNS for containers; the Corefile is written in step 2 | 2, 6 |
+| `/etc/outpost/resolv.conf` | `nameserver <node ip>`, handed to k3s | 2 |
+| `/usr/local/bin/gitea-runner`, `/etc/outpost/runner.yaml`, `/var/lib/outpost-runner/`, `outpost-runner.service` | the Actions runner, first node only ([ci](ci.md)) | runner |
+| `/etc/outpost/proxy.env` | the egress proxy's `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` (both cases) and `OUTPOST_PROXY_ALLOWED`, for `env_file:` and scripts; a comment only when there is no proxy, so `env_file:` can always name it | 2 |
+| `/etc/profile.d/outpost.sh`, `/etc/environment` | with an egress proxy, also its variables (exports for shells, `KEY=value` lines for ssh sessions) | 2 |
+| `/root/.docker/config.json`, `/var/lib/outpost-runner/.docker/config.json` | with an egress proxy, `proxies.default`: the Docker CLI hands the variables to `docker run` containers and `docker build`. Merged, so `auths` from `docker login` stay; nothing on the daemon | 2 |
 | `/etc/hosts`, `outpost-hosts` | with an egress proxy on its own host, also `<ip> proxy.internal`, which CoreDNS then answers for containers | 1 |
+
+The steps run in this order (`prepare_node` in `outpost/infra/node/`): 1 the names in `/etc/hosts`;
+2 the client files, the merged proxy settings and the CA in the trust store; 3 a check that Gitea
+answers over trusted TLS (`/api/v1/version`), which stops setup with curl's error when it does not;
+4 OS packages; 5 the seal; 6 CoreDNS. Everything after step 5 runs with the internet blocked, so a
+setup that succeeds proves the node needs nothing from outside. Then come the runtime of the
+infrastructure type, and the runner on the first node.
 
 The config files are generated by one package, `outpost/client_config/`, which is also what
 builds the config image. A host and a build container therefore see exactly the same
@@ -40,9 +49,11 @@ configuration, and a change there changes both.
 
 Step 4 reads `ID` and `ID_LIKE` from `/etc/os-release` and configures the one package manager
 the host has: apt on Debian and Ubuntu, apk on Alpine, dnf on Rocky, Alma, Fedora and CentOS
-Stream (anything unrecognised is treated as apt). The node's own distro or branch is tried along
-with what the last upload recorded, and only what Gitea actually serves is written. The trust
-step (2) works on all three: Debian and Alpine have `update-ca-certificates` reading
+Stream (anything unrecognised is treated as apt). It fetches Gitea's signing key, parks the stock
+sources (moved aside, not deleted), and writes the Gitea source. The node's own distro or branch is
+tried along with what the last upload recorded (`state/upload.json`), and a probe asks Gitea for
+each one first (`dists/<distro>/Release`, `APKINDEX.tar.gz`, `repodata/repomd.xml`), so only what
+Gitea actually serves is written. The trust part of step 2 works on all three: Debian and Alpine have `update-ca-certificates` reading
 `/usr/local/share/ca-certificates/`, the RHEL family has `update-ca-trust`.
 
 ## DNS for containers
@@ -60,7 +71,9 @@ certificate, so each node runs CoreDNS with this Corefile:
 ```
 .:53 {
     bind <node ip>
-    hosts /etc/hosts { fallthrough }
+    hosts /etc/hosts {
+        fallthrough
+    }
     forward . /etc/resolv.conf
     cache 30
     reload
@@ -70,45 +83,57 @@ certificate, so each node runs CoreDNS with this Corefile:
 
 Docker hands the node's IP to every container and build through `daemon.json`; k3s starts with
 `--resolv-conf /etc/outpost/resolv.conf`, so its own CoreDNS forwards to the node's. CoreDNS is
-downloaded from Gitea after the seal, with the unit ordered before `docker.service` and `k3s.service`.
+downloaded from Gitea after the seal (skipped when the pinned version is there), with the unit
+ordered before `docker.service`, `k3s.service` and `k3s-agent.service`.
 
 ## Compose nodes
 
-Docker's static binaries (`docker-<version>.tgz`) are extracted into `/usr/local/bin`, with a
-systemd unit for `dockerd` ordered after `outpost-egress.service`. The Compose and buildx CLI
-plugins go to `/usr/local/lib/docker/cli-plugins/`. Nodes of a Compose infrastructure do not
+Docker's static binaries (`docker-<version>.tgz`, from Gitea's generic registry) are extracted
+into `/usr/local/bin`, with a systemd unit `/etc/systemd/system/docker.service` for `dockerd`
+ordered after `outpost-egress.service`. Another Docker version is replaced. The group `docker` is
+made, and the ssh user that ran `sudo` joins it. The Compose and buildx CLI plugins go to
+`/usr/local/lib/docker/cli-plugins/`, each unless it is at the pinned version. Nodes of a Compose infrastructure do not
 know about each other; each is a place to run `docker compose up`.
 
-Extra checks: Docker running, Docker trusts and reaches Gitea's registry (`certs.d` has the CA and
-`https://gitea.lab/v2/` answers), `DOCKER-USER` jumps to `OUTPOST`.
+Extra verifications: `docker running`, `docker at pinned version`, `compose at pinned version`,
+`compose plugin`, `buildx plugin`, `docker trusts and reaches gitea registry` (`certs.d` has the CA
+and `https://gitea.lab/v2/` answers 200 or 401), and `container egress hooked` (`DOCKER-USER`
+jumps to `OUTPOST`).
 
 ## Swarm
 
 Docker as above on every node. The first node runs `docker swarm init --advertise-addr <ip>`
-(plus `args:` from `servers.yml`); the others join as workers with the worker token. Each
-node's IP is added to the others' allow lists so the overlay network (2377, 7946, 4789) is not
-sealed. A service scheduled on any node pulls its image from Gitea by its Gitea name
+(plus `args:` from `servers.yml`); the others join as workers with the worker token
+(`docker swarm join --token <token> <manager ip>:2377`). A node already in a swarm is left as it
+is. In an infrastructure of more than one node, every node's IP is added to the allow list, so
+the overlay network (2377, 7946, 4789) is not sealed. A service scheduled on any node pulls its image from Gitea by its Gitea name
 (`gitea.lab/pkgs/library/alpine:3.20`); every node trusts the same CA.
 
-Extra checks: swarm active, plus the Compose ones.
+Extra verifications: the Compose ones without `compose plugin` and `buildx plugin`, plus
+`swarm active`.
 
 ## k3s
 
 | path | what |
 |---|---|
 | `/etc/rancher/k3s/registries.yaml` | `gitea.lab` endpoint `https://gitea.lab` with the CA; no `docker.io` entry |
-| `/var/lib/rancher/k3s/agent/images/k3s-airgap-images-amd64.tar.gz` | every image k3s itself needs (pause, coredns, traefik, metrics-server, local-path), imported at start |
-| `/usr/local/bin/k3s` | the binary; the official `install.sh` is run with `INSTALL_K3S_SKIP_DOWNLOAD=true` |
-| `k3s.service` | `server --node-ip <ip> --resolv-conf /etc/outpost/resolv.conf <args>` |
+| `/var/lib/rancher/k3s/agent/images/k3s-airgap-images.tar.gz` | every image k3s itself needs (pause, coredns, traefik, metrics-server, local-path), imported at start; from `k3s-airgap-images-<arch>.tar.gz` in Gitea |
+| `/usr/local/bin/k3s` | the binary; the official `install.sh`, also from Gitea, is run with `INSTALL_K3S_SKIP_DOWNLOAD=true` |
+| `k3s.service` | the server: `server --node-ip <ip> --resolv-conf /etc/outpost/resolv.conf <args>` |
+| `k3s-agent.service` | an agent: `agent --resolv-conf /etc/outpost/resolv.conf` |
+
+k3s, `registries.yaml` included, is installed only when the pinned version is not there yet.
 
 The first node is the server; setup waits until the node is `Ready` and the default service
-account exists. Further nodes are agents joined with `K3S_URL` and the server's node token.
+account exists. Further nodes are agents joined with `K3S_URL=https://<server ip>:6443` and `K3S_TOKEN`, the
+server's node token.
 Application images are pulled by containerd from Gitea by their Gitea name, so a manifest says
 `image: gitea.lab/pkgs/library/alpine:3.20`; a bare `alpine:3.20` would ask Docker Hub and be
 rejected by the seal. The lab passes `--kubelet-arg=eviction-hard=...` through `args:`
 because the kubelet's default of "evict below 10 % free disk" is often true on a laptop.
 
-Extra checks: k3s installed, `registries.yaml` points at Gitea, service active.
+Extra verifications: `k3s installed`, `k3s at pinned version`, `registries.yaml points at gitea`,
+`k3s service active` (`k3s` or `k3s-agent`).
 
 With an egress proxy, the server gets a ConfigMap `outpost-proxy` in namespace `default` with the
 proxy variables; pods opt in with `envFrom: [{configMapRef: {name: outpost-proxy, optional: true}}]`.
@@ -117,10 +142,22 @@ The k3s unit is not touched, so containerd keeps pulling from Gitea only. See
 
 ## Verification
 
-`outpost infra verify` runs one shell command per check over SSH and reports `ok` or the
-command's output. The list is in `outpost/infra/verify.py` (every node), `outpost/infra/proxy/verify.py` (with an egress proxy) and in each type module
-(`verifications`). It only reads; it never fixes. If a line is not `ok`, run setup again and
-read its log. Two checks, `package sources are gitea only` and `package index updates offline`,
+`outpost infra verify` runs one shell command per verification, all in one script over SSH, and
+reports `ok` or the last line of the command's output. The list is in `outpost/infra/verify.py`
+(every node), `outpost/infra/proxy/verify.py` (with an egress proxy), each type module
+(`verifications`) and `outpost/infra/runner.py` (`actions runner active`, `runner at pinned
+version`, both passing on a node without a runner). The result goes to `state/verify-<name>.json`.
+It only reads; it never fixes. If a line is not `ok`, run setup again and
+read its log.
+
+Every node runs these: `gitea in /etc/hosts`, `gitea name restored at boot`, `gitea reachable
+with trusted TLS` (with `--cacert`), `system trust store has the CA` (without it), `pip points at
+gitea` (and no `extra-index-url`), `npm points at gitea`, `package sources are gitea only`, `node
+dns for containers running`, `package index updates offline`, `egress sealed`, `public internet
+rejected`, `egress seal survives reboot`, `routed traffic sealed too (containers, pods)`, `egress
+script is the current one`, `coredns at pinned version` and `pip.conf unchanged`.
+
+Two verifications, `package sources are gitea only` and `package index updates offline`,
 pick their command on the node from `/etc/os-release` (`apt-get update`, `apk update` or
 `dnf makecache`), so the table reads the same on every family. The first needs at least one source
 that points at Gitea as well as none that points elsewhere (an empty `outpost.list` fails it), and

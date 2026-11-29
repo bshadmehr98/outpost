@@ -1,14 +1,15 @@
 # servers.yml
 
-Which SSH hosts play which role. Every `host` and `node` is an alias from `~/.ssh/config`.
+Which SSH hosts play which role. Every `host` and `node` is an alias from your ssh config
+(`~/.ssh/config`, or the file [`ssh_config`](cli.md#which-ssh-config-file) names).
 The remote user must be root or have passwordless sudo.
 
 ```yaml
 # ssh_config: lab/ssh_config # optional; an ssh config file to use instead of ~/.ssh/config
-# arch: amd64                # optional; amd64 (default) or arm64: the CPU architecture of every server
+# arch: amd64                # optional; amd64 (default) or arm64 (x86_64 and aarch64 work too): the CPU architecture of every server
 gitea:
   host: gitea-1               # SSH alias
-  name: gitea.internal        # name every node uses; written to /etc/hosts, no DNS needed
+  name: gitea.internal        # name every node uses; written to /etc/hosts, no DNS needed; lower-cased
   ip: 10.0.0.5                # optional; detected over SSH
   org: pkgs                   # optional; Gitea organisation for pip, npm, apt and files
   user: outpost               # optional; admin user Outpost creates
@@ -32,14 +33,14 @@ egress_proxy:                 # optional; named exceptions to the seal (docs/arc
     - api.twilio.com
     - "*.sendgrid.net"
   host: gitea-1               # optional; SSH alias of the proxy host; default: the Gitea host
-  port: 3128                  # optional
+  port: 3128                  # optional; default 3128
   distro: noble               # optional; the proxy host's apt codename or rpm distro, for fetch
-  name: proxy.internal        # optional; the name nodes use when the proxy is not on the Gitea host
+  name: proxy.internal        # optional; default proxy.internal; the name nodes use when the proxy is not on the Gitea host
 ```
 
 ## Notes
 
-- **`ssh_config`** is relative to the workspace. `OUTPOST_SSH_CONFIG` does the same; set both
+- **`ssh_config`** is relative to the workspace. `OUTPOST_SSH_CONFIG` names one too; set both
   only to the same file. A missing file is an error at once ([the rules](cli.md#which-ssh-config-file)).
 - **One Gitea, many infrastructures.** All of them read from the same Gitea. Set up Gitea once.
 - **One architecture.** `arch` applies to the whole workspace: wheels, images, apt packages and every
@@ -50,6 +51,8 @@ egress_proxy:                 # optional; named exceptions to the seal (docs/arc
   between Swarm nodes, 6443/8472/10250 between k3s nodes, in whatever firewall your provider gives you.
 - **The Gitea host needs `git`** (Gitea calls it). Ubuntu server images have it; a minimal Debian
   may not. Setup tries the package manager once and otherwise tells you to install it.
+- **Unknown keys** under `egress_proxy` are an error. Every infrastructure needs `type:` (`compose`,
+  `swarm` or `k3s`) and at least one node.
 - **Rerunning setup is safe.** Every step checks before it acts.
 - **`egress_proxy.allow`** takes host names only: no `https://`, no port, no path, no IP addresses
   (addresses go in an infrastructure's `allow:`), and no bare `*.com`. Entries are lower-cased.

@@ -66,17 +66,18 @@ client configuration files every node will get:
 
 ```
 /etc/outpost/ca.crt                       the CA
+/etc/ssl/certs/<hash>.0                   the CA again, where OpenSSL looks by default (apk has no CA option)
 /etc/outpost/gitea-apt.asc                Gitea's apt signing key
 /etc/pip.conf                             index-url = https://gitea.lab/api/packages/pkgs/pypi/simple
 /etc/npmrc, /usr/local/etc/npmrc          registry  = https://gitea.lab/api/packages/pkgs/npm/
 /etc/apt/sources.list.d/outpost.list      deb [signed-by=...] https://gitea.lab/api/packages/pkgs/debian bookworm main
 /etc/apt/apt.conf.d/99outpost             Acquire::https::CaInfo "/etc/outpost/ca.crt"
-/etc/apt/sources.list, debian.sources     emptied, so apt cannot even try the internet
+/etc/apt/sources.list, debian.sources, ubuntu.sources   emptied, so apt cannot even try the internet
 /etc/apk/repositories                     https://gitea.lab/api/packages/pkgs/alpine/v3.20/main (or emptied when Gitea has no Alpine branch)
 /etc/apk/keys/pkgs@<fingerprint>.rsa.pub  Gitea's Alpine signing key, under the name apk looks for
 /etc/yum.repos.d/outpost.repo             [outpost-rocky9] baseurl=https://gitea.lab/api/packages/pkgs/rpm/rocky9, gpgkey, sslcacert
 /etc/outpost/gitea-rpm.asc                Gitea's RPM signing key
-/etc/yum.repos.d/rocky.repo, fedora.repo, almalinux-*.repo, centos*.repo   overwritten with a comment: no public mirror reachable
+/etc/yum.repos.d/rocky*.repo, fedora*.repo, almalinux-*.repo, centos*.repo   overwritten with a comment: no public mirror reachable
 ```
 
 A Dockerfile copies it in with one line, `COPY --from=config / /`, and every later `RUN

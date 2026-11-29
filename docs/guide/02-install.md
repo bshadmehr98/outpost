@@ -8,7 +8,7 @@
 | `ssh` and `scp` | every server step goes over SSH, using your `~/.ssh/config` aliases | servers |
 | `openssl` | creates the private CA, Gitea's certificate and box signatures | `gitea setup`, `pack` |
 | Docker | resolves apt, apk and rpm packages inside a container of the right distro, and runs the lab | `fetch` (apt, apk, rpm), `lab` |
-| `pip` | downloads wheels for the server's Python version | `fetch` (pypi) |
+| `pip` | downloads wheels for the Python version in each needs file | `fetch` (pypi) |
 
 Servers need nothing but SSH as root, or as a user with passwordless sudo. Outpost never
 installs Python or anything else on a server; it sends shell scripts and static binaries.
@@ -52,8 +52,8 @@ cd ~/my-workspace
 ```
 
 It contains `servers.yml` (which hosts play which role), `needs/` (what to fetch), `checks/`
-(smoke tests), `demo/` (a sample project), `mirrors.yml`, and a `.gitignore` that excludes
-`secrets/`, `box/`, `dist/`, `state/runs/` and `lab/`. Everything else is meant to be committed,
+(smoke checks), `demo/` (a sample project), `mirrors.yml`, a short `README.md`, and a `.gitignore`
+that excludes `secrets/`, `box/`, `dist/`, `backups/`, `state/runs/` and `lab/`. Everything else is meant to be committed,
 so an air-gapped system is reproducible from git plus a box. The [workspace reference](../reference/workspace.md)
 describes every file.
 

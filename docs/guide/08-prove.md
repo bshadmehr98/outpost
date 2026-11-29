@@ -13,7 +13,9 @@ outpost check --infra k8s
 A check is a YAML file in `checks/` with a list of shell steps, optionally with a folder of
 the same name that is copied to the node. Steps run on the first node of the infrastructure,
 as root, with `GITEA` and `ORG` set. A step passes when its command exits 0 and, if given, its
-output contains the `expect` text. `outpost init` ships three:
+output contains the `expect` text. `outpost init` ships five: the three below, and
+`hello-proxy` and `hello-proxy-k3s`, which are skipped until you set up the egress proxy in
+chapter 10.
 
 **hello-python** (for `compose` and `swarm`) builds an image whose Dockerfile does
 `COPY --from=config / /`, then `apt-get install` and `pip install`, runs it and expects
@@ -34,7 +36,7 @@ an air-gapped system with Alpine images proves apk works offline, not only apt a
 **hello-k3s** (for `k3s`) runs a pod from `gitea.lab/pkgs/library/alpine:3.20`, the Gitea copy
 of `alpine:3.20`, reads its
 log, then runs a second pod that must *fail* to reach pypi.org. That second pod exists because
-of a hole we found and fixed; the [decisions page](../development/decisions.md) tells the story.
+of a hole we found and fixed; the [decisions page](../../design/decisions.md) tells the story.
 
 Results go to `state/check-<infra>.json`, and the dashboard shows them under *Prove it*.
 Writing your own check is a few lines; see the [checks reference](../reference/checks.md).

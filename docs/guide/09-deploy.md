@@ -69,7 +69,7 @@ sequenceDiagram
 1. Writes the workflow from `servers.yml`: one `build` job and one deploy job per
    infrastructure that has been set up. Edit `servers.yml`, push again, and it is regenerated.
 2. Creates the `pkgs/demo` repository and gives it one Actions secret, `PACKAGE_TOKEN`, a
-   token that may only write packages. Gitea's automatic job token can read the repository but
+   token that may only write packages and read repositories. Gitea's automatic job token can read the repository but
    cannot log into the container registry, so this one is made once with the admin password
    and kept in `secrets/gitea-package-token`.
 3. Commits every changed file through Gitea's API, so you do not need git on the laptop.
@@ -103,7 +103,7 @@ watch the build fail within a second with pip naming Gitea's index. Fetch, uploa
 
 ## Your own project
 
-Copy the first three lines of the Dockerfile, add your lockfile to a needs file, fetch, upload,
+Copy the first five lines of the Dockerfile (with your own base image), add your lockfile to a needs file, fetch, upload,
 create a repository in Gitea, push your code (git over HTTPS to `https://<gitea ip>/pkgs/<repo>.git`
 as `outpost`, or SSH on port 2222), and take `deploy.yml` as it is: the `runs-on` names are
 your infrastructures.

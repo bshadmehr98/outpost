@@ -16,7 +16,7 @@ flowchart LR
 - **A moment of internet on a server.** `outpost egress <target> open --reason "..."`, then
   `seal`. Every flip is in the server's log.
 - **Bumping Docker, k3s, Gitea or CoreDNS.** Comes with a new Outpost release: fetch, upload,
-  `gitea setup` (which backs Gitea up first), `infra setup` again; each step only acts where
+  `gitea setup` (which backs Gitea up before it upgrades it), `infra setup` again; each step only acts where
   something changed, and `outpost hosts` shows what is at which version.
 - **New nodes.** Add them to `servers.yml`, run `infra setup <name>` again.
 - **A backup.** `outpost gitea backup` after each upload; the archive lands in `backups/`.
@@ -50,8 +50,9 @@ outpost check hello-proxy --infra dev
 
 `proxy setup` installs tinyproxy from Gitea on the Gitea host, lets it reach only the names in the
 list, and seals that host again with one exception: the proxy's own user may open ports 443 and 80.
-Every node gets the proxy's address in `/etc/outpost/proxy.env`, its shell profile and its Docker
-client config. Then, on `lab-node-1`:
+Every node gets the proxy's address in `/etc/outpost/proxy.env`, its shell profile,
+`/etc/environment` and its Docker client config. `outpost proxy verify` proves it: an allowed name
+gets through, any other name is refused. Then, on `lab-node-1`:
 
 ```
 docker run --rm gitea.lab/pkgs/library/python:3.12-slim python -c \
@@ -74,7 +75,7 @@ working?) and its *Keep it healthy* page has a card for each of these.
 
 ## Taking it to real servers
 
-Nothing in the tutorial depended on the lab except the addresses. For real servers:
+Nothing in the guide depended on the lab except the addresses. For real servers:
 
 1. Put the servers in `~/.ssh/config` as aliases, with a user that is root or has passwordless
    sudo, and check `ssh <alias> true` works.
@@ -84,7 +85,7 @@ Nothing in the tutorial depended on the lab except the addresses. For real serve
 3. Open the inbound ports in your provider's firewall: 443 to the Gitea server from the nodes,
    2222 if you want git over SSH, 2377/7946/4789 between Swarm nodes, 6443/8472/10250 between
    k3s nodes. Outpost never touches inbound rules.
-4. Fetch, `gitea setup`, `upload`, `infra setup`, `check`, in the same order as the tutorial.
+4. Fetch, `gitea setup`, `upload`, `infra setup`, `check`, in the same order as the guide.
 5. Commit the workspace, without `secrets/` and `box/`. The box can be published as a
    signed GitHub release and fetched on a schedule; see [mirrors and releases](../reference/distribution.md).
 
@@ -105,6 +106,8 @@ removes the containers, the network and the volumes. `outpost lab up` later give
 servers; `gitea setup` and `demo push` notice that the new Gitea does not know the stored
 tokens and make new ones.
 
-That is the whole tutorial. The [architecture](../architecture/overview.md) pages explain each
-part in more depth, and [decisions](../development/decisions.md) records what we tried on the
-way and what did not work.
+That is the whole guide. The [architecture](../architecture/overview.md) pages explain each
+part in more depth (the [walkthrough](../architecture/walkthrough.md) follows `fetch`, `gitea setup`
+and `infra setup` through the code), and [decisions](../../design/decisions.md) records what we tried on the
+way and what did not work. To learn the systems subjects underneath (ssh, iptables, TLS,
+packaging, containers) from Outpost's own code, there is a [course](../learn/README.md).

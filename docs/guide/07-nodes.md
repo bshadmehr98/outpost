@@ -14,8 +14,8 @@ installs the runtime, and ends with a verification table in which every line sho
 
 ```mermaid
 flowchart TD
-    A["1. /etc/hosts: gitea.lab → 172.31.252.10"] --> B["2. trust pki/ca.crt (system store + explicit paths)"]
-    B --> C["3. pip.conf, npmrc, apt list, docker daemon.json → Gitea"]
+    A["1. /etc/hosts: gitea.lab → 172.31.252.10"] --> B["2. pip.conf, npmrc, docker daemon.json → Gitea"]
+    B --> C["3. trust pki/ca.crt (system store + explicit paths), Gitea answers"]
     C --> D["4. OS packages from Gitea: apt, apk or dnf, by family"]
     D --> E["5. seal egress (iptables)"]
     E --> F["6. CoreDNS, downloaded from Gitea"]
@@ -32,15 +32,17 @@ it is what just happened.
 
 What each step does on the server:
 
-1. **Name.** The Gitea name and IP go into `/etc/hosts`. No DNS server is needed anywhere.
-2. **Trust.** The CA is copied to `/etc/outpost/ca.crt`, into the system trust store, into
-   Docker's `certs.d/gitea.lab/` and referenced by pip, npm and apt explicitly, so every client
-   trusts Gitea's certificate whichever store it reads. Setup then checks that the node can
-   reach `https://gitea.lab/api/v1/version` and stops with a clear message if it cannot.
-3. **Clients.** The same files that went into the config image are written on the host, plus
+1. **Name.** The Gitea name and IP go into `/etc/hosts`, and a small unit
+   (`outpost-hosts.service`) puts them back at every boot. No DNS server is needed anywhere.
+2. **Clients.** The pip, npm and apt files of the config image are written on the host (the
+   package sources come in step 4, once the node knows what Gitea has), plus
    `/etc/docker/daemon.json` with the node's own DNS server (no registry mirror: images are
    named by their Gitea copy, and Docker trusts it through `certs.d`), and
    `/etc/profile.d/outpost.sh` with `PIP_INDEX_URL` and friends for interactive shells.
+3. **Trust.** The CA is copied to `/etc/outpost/ca.crt`, into the system trust store, into
+   Docker's `certs.d/gitea.lab/` and referenced by pip, npm and apt explicitly, so every client
+   trusts Gitea's certificate whichever store it reads. Setup then checks that the node can
+   reach `https://gitea.lab/api/v1/version` and stops with a clear message if it cannot.
 4. **OS packages.** On Debian and Ubuntu, Gitea's apt signing key is fetched, the stock sources
    are moved to `/etc/apt/sources.disabled/`, and `outpost.list` is written with one line per
    distro Gitea actually serves (the node's own codename is tried too, in case you uploaded
@@ -53,7 +55,7 @@ What each step does on the server:
    `allow` list are reachable; nothing else is. [The seal](../architecture/egress.md) has the details.
 6. **DNS for containers.** Containers do not see the host's `/etc/hosts`, and pip refuses to
    use HTTPS against a bare IP. So every node runs CoreDNS, a single static binary, bound to the node's
-   IP, with a six-line config: answer from `/etc/hosts`, forward everything else to the host's
+   IP, with a short config: answer from `/etc/hosts`, forward everything else to the host's
    resolvers. Docker's `daemon.json` hands that server to every container and build; k3s hands
    it to every pod through `--resolv-conf`.
 7. **Runtime.** For `compose` and `swarm`: Docker's static binaries, a systemd unit ordered
@@ -86,6 +88,7 @@ Each line is one shell command on the node that must succeed. The common ones:
 
 ```
 ok   gitea in /etc/hosts
+ok   gitea name restored at boot
 ok   gitea reachable with trusted TLS
 ok   system trust store has the CA
 ok   pip points at gitea
@@ -97,10 +100,15 @@ ok   egress sealed
 ok   public internet rejected
 ok   egress seal survives reboot
 ok   routed traffic sealed too (containers, pods)
+ok   egress script is the current one
+ok   coredns at pinned version 1.15.0
+ok   pip.conf unchanged
 ```
 
-plus per type: Docker running and trusting Gitea's registry, container egress hooked, swarm
-active, k3s active with `registries.yaml` pointing at Gitea, actions runner active. The result
+plus per type: Docker running at its pinned version and trusting Gitea's registry, the Compose
+(and on `compose`, buildx) plugin, container egress hooked, swarm active, k3s installed at its
+pinned version and active with `registries.yaml` pointing at Gitea; and on every node, actions
+runner active. With an egress proxy, its own verifications are added too. The result
 goes to `state/verify-<name>.json`; the dashboard shows it per node.
 
 ![The dashboard's Infrastructures page: dev, prod and k8s verified, with their nodes and check counts](../images/dashboard-infra.png)

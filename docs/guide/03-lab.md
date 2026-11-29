@@ -1,6 +1,6 @@
 # 3. Build a lab: servers in Docker
 
-You do not need to rent servers to follow this tutorial. `outpost lab up` creates a few
+You do not need to rent servers to follow this guide. `outpost lab up` creates a few
 throwaway ones as Docker containers on your machine. They run systemd and sshd and believe
 they are machines, so every later command treats them exactly like real servers: over SSH,
 from the outside. This is also what the integration tests use, so what passes there is what
@@ -45,7 +45,8 @@ infrastructure is a role, not a machine.
 This is the part worth understanding, because it is the trick that makes the whole lab honest.
 
 1. **The image.** `outpost/templates/lab/Dockerfile` is Ubuntu 24.04 plus `systemd`,
-   `openssh-server`, `iptables`, `curl`, `git` and nothing else. Its command is `/sbin/init`,
+   `openssh-server`, `sudo`, `curl`, `ca-certificates`, `iptables`, `iproute2`, `git`, `gnupg`
+   and `util-linux`, and nothing else. Its command is `/sbin/init`,
    so systemd is PID 1 inside the container, exactly as on a VPS. An SSH key is generated into
    `lab/id_ed25519` and its public half is baked in as root's `authorized_keys`.
 2. **Privileges.** Each container runs with `--privileged`, `--cgroupns=host` and the host's
@@ -54,16 +55,16 @@ This is the part worth understanding, because it is the trick that makes the who
    needs to program the container's own network namespace. The firewall seal you will see later
    is real iptables, inside each container.
 3. **Storage.** `lab-node-1` and `lab-node-2` get a Docker volume at `/var/lib/docker`,
-   `lab-k3s` one at `/var/lib/rancher`, because Docker-in-Docker and containerd want a real
-   filesystem for their layers, not the container's overlay.
+   `lab-k3s` one at `/var/lib/rancher` (plus a tmpfs on `/var/run`), because Docker-in-Docker
+   and containerd want a real filesystem for their layers, not the container's overlay.
 4. **Network.** A user-defined bridge with a fixed subnet, so the addresses above are stable
    and the Gitea certificate can carry the IP as a subject alternative name.
 5. **Readiness.** `lab up` waits until each container answers `ssh ... true`, up to a minute,
    then prints how to get a shell.
 
-It also deletes `state/*.json`, `secrets/gitea-token` and `secrets/gitea-admin-password`,
-since those described the previous servers. The CA in `pki/` is kept, so certificates stay valid
-across lab rebuilds.
+It also deletes `state/*.json`, `state/hosts/*.json`, `secrets/gitea-token` and
+`secrets/gitea-admin-password`, since those described the previous servers. The CA in `pki/` is
+kept, so certificates stay valid across lab rebuilds.
 
 ## Look around
 

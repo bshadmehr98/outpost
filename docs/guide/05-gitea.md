@@ -5,7 +5,7 @@ outpost gitea setup
 ```
 
 This is the first command that touches a server. It runs for about half a minute against the
-lab and prints one line per step. At the end `lab-gitea` runs Gitea on HTTPS port 443, with its
+lab and prints its seven steps as `==> [1/7]` to `==> [7/7]`. At the end `lab-gitea` runs Gitea on HTTPS port 443, with its
 outbound internet sealed.
 
 ## What happens, step by step
@@ -34,7 +34,9 @@ In words:
    server's IP. Every node will trust this CA, which is why pip, npm, apt and Docker can use
    HTTPS to Gitea without any `--insecure` flags anywhere.
 2. **The binary.** Gitea is a single static file. It is copied from the box with `scp`, not
-   downloaded by the server. The server never needs internet for this.
+   downloaded by the server. The server never needs internet for this. Gitea also needs `git`
+   on the server; if it is missing, setup tries the package manager once. The Gitea name goes
+   into the server's own `/etc/hosts`, now and at every boot.
 3. **Configuration.** `/etc/gitea/app.ini` is written once and kept afterwards (edit it and
    restart Gitea if you want to change something). The choices: HTTPS on 443 with the
    certificate above; SQLite, so there is no database server; packages enabled with no size
@@ -44,7 +46,9 @@ In words:
    capability to bind port 443. Outpost waits until the API answers.
 5. **Admin user and token.** `gitea admin user create` makes the `outpost` user with a random
    password, stored in `secrets/gitea-admin-password` so you can log in to the web UI. An API
-   token with full scope is generated for Outpost's own use and stored in `secrets/gitea-token`.
+   token is generated for Outpost's own use and stored in `secrets/gitea-token`. It may write
+   packages, repositories and organisations, but it is not an admin token, so a stolen copy
+   cannot take over the server.
    If a later run finds that this Gitea does not accept the stored token, because the server
    was reinstalled or the lab recreated, it makes a new one.
 6. **The organisation.** Through the API, Outpost creates the organisation `pkgs` (the `org`

@@ -48,9 +48,11 @@ outpost needs
 
 prints the merged list. Besides your entries you will see *pinned downloads*: Gitea itself,
 CoreDNS, the Gitea Actions runner, and Docker with its Compose and buildx plugins or k3s with
-its air-gap image bundle, depending on the infrastructure types in `servers.yml`. Their versions
-are pinned in `outpost/versions.py`. These are the only things Outpost needs that you did not
-list, and they go through the same box and the same registries as your own files.
+its air-gap image bundle and installer, depending on the infrastructure types in `servers.yml`.
+Their versions are pinned in `outpost/versions.py`. With an egress proxy in `servers.yml`
+(chapter 10), tinyproxy for the proxy server's distro is added too. These are the
+only things Outpost needs that you did not list, and they go through the same box and the same
+registries as your own files.
 
 ## Fetch
 
@@ -62,12 +64,12 @@ How each kind is downloaded, and what it needs on the laptop:
 
 | kind | how | needs |
 |---|---|---|
-| images | pulled over plain HTTP from the registry into an OCI layout folder, the linux/amd64 variant of each image; no Docker involved | nothing |
+| images | pulled over plain HTTP from the registry into an OCI layout folder, the variant for the box's CPU type (linux/amd64 unless `servers.yml` sets `arch: arm64`); no Docker involved | nothing |
 | pypi | `pip download` with `--only-binary` for the Python version in the needs file and Linux wheel tags; sdist as a fallback | pip |
 | npm | the exact tarball URL from the lockfile, or the registry's metadata for a `name@version` | nothing |
 | apt | inside a `debian:<distro>` or `ubuntu:<distro>` container: `apt-cache depends` for the full tree, then `apt-get download`, so the packages install on a slim image, a full image or a host alike | Docker |
 | apk | inside an `alpine:<version>` container of the branch: `apk fetch --recursive`, the full tree | Docker |
-| rpm | inside a `rockylinux:9`, `almalinux:9`, `fedora:40` or `quay.io/centos/centos:stream9` container: `dnf download --resolve --alldeps`, the full tree | Docker |
+| rpm | inside a container of the distro, such as `rockylinux:9`, `almalinux:9`, `fedora:40` or `quay.io/centos/centos:stream9`: `dnf download --resolve --alldeps`, the full tree | Docker |
 | files | a plain download into `files/<name>/<version>/<filename>` | nothing |
 
 Fetch is incremental: whatever is already in the box is skipped, so re-running it after adding

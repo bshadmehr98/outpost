@@ -1,6 +1,6 @@
 # Day-two commands: backup, updates, rotation, evidence
 
-Once an air-gapped system runs, five things matter over time. Each is one command, and each has a card on
+Once an air-gapped system runs, a few things matter over time. Each is one command, and each has a card on
 the dashboard's **Keep it healthy** page that says what it will do before you press it.
 
 ## What every server runs: `outpost hosts`
@@ -14,7 +14,8 @@ One line per server: OS, address, seal state, and the versions of Gitea, Docker,
 buildx, k3s, CoreDNS and the Actions runner found there (and tinyproxy on the egress proxy host,
 with the last 20 lines of its log). Anything not at the pinned version is
 listed as drift. The facts are cached as `state/hosts/<alias>.json`, and `gitea setup`,
-`infra setup` and `infra verify` refresh the hosts they touch, so the dashboard's **Machines**
+`infra setup`, `infra verify`, `infra upgrade`, `proxy setup` and `proxy verify` refresh the hosts
+they touch, so the dashboard's **Machines**
 page is current without asking.
 
 ## Backups: `outpost gitea backup` and `restore`
@@ -23,6 +24,7 @@ Gitea is the only copy of every package, image and repository your servers depen
 
 ```
 outpost gitea backup                   # -> backups/gitea-<name>-<date>.tar.gz
+outpost gitea backup --out /mnt/usb    # into another folder
 outpost gitea backup --keep-on-server  # also leaves it in /var/tmp/outpost-backups there
 outpost gitea restore backups/gitea-gitea.internal-20261026-225756.tar.gz
 ```
@@ -31,7 +33,8 @@ A backup stops Gitea, archives `/var/lib/gitea/data` (SQLite database, repositor
 and `/etc/gitea`, starts Gitea again, copies the archive to the laptop and removes it from the
 server. The pause is the time a `tar` of the data takes: about ten seconds per half gigabyte.
 SQLite must not be copied while it is written to, which is why Gitea is stopped rather than
-snapshotted. `state/backup.json` records the last one; the dashboard warns when there is none.
+snapshotted. `state/backup.json` records the last one (file, size, sha256, when, Gitea version);
+the dashboard warns when there is none.
 
 Restore copies the archive up, stops Gitea, moves the current data to
 `data.before-restore-<date>`, extracts, re-installs the certificate from `pki/` (the one every
@@ -149,7 +152,8 @@ outpost report                    # -> state/report.html
 outpost report --out proof.html
 ```
 
-One standalone HTML page, built from `state/` alone: the Gitea server, every machine with its
+One standalone HTML page, built from `state/` and `servers.yml` alone, with no SSH: the Gitea server,
+what the box put into Gitea, the last backup, every machine with its
 seal state and versions, every verification table with its date, the smoke checks, and what
 the deployed demo reports about itself, and a *Named exceptions* section: the allowed names, the
 proxy host, when it was set up and verified, and the last lines of its log (or "none" without a
