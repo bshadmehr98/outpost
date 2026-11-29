@@ -49,7 +49,7 @@ processes in Outpost:
 | method | what goes over ssh |
 |---|---|
 | `run(script)` | `ssh <options> <alias> '<wrapped "bash -s">'`, with `set -euo pipefail` and the script on stdin |
-| `write(path, content)` | `ssh ... 'bash -c "mkdir -p; umask 077; cat > path; chmod mode; stat"'`, with the content on stdin |
+| `write(path, content)` | `ssh ... 'bash -c "mkdir -p; umask 077; cat > tmp; replace path if its sha256 differs; chmod mode; stat"'`, with the content on stdin; returns whether the file changed |
 | `put(local, remote)` | a `run` that makes a private folder in `/tmp` (or `via=`) with `mktemp -d` for the ssh user, `scp` into it, then a `run` that makes the file `root:root` with its mode, moves it into place and removes the folder |
 | `get(remote, local)` | `scp <alias>:<remote> <local>` |
 

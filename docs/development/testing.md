@@ -42,7 +42,7 @@ What the unit suite covers, by file:
 | `test_workspace.py` | the workspace folder, `AirGappedSystem` and the endpoints worked out from it |
 | `test_proxy.py` | the egress proxy: servers.yml, the tinyproxy files, the seal's one exception, the client settings, the setup order, the needs, the CLI, the checks and the report |
 | `test_docs.py` | the docs hold together: every relative link in every Markdown file resolves (outside code blocks), and every page under `docs/` is in the `mkdocs.yml` navigation, and every navigation entry exists |
-| `test_day_two.py` | backup and restore scripts and order; Docker restarts when the daemon runs other binaries; a restore checks the archive and puts the old data back when it fails (its swap script run by real bash); a Gitea upgrade backs up first; `pki rotate` reaches the egress proxy; `infra upgrade`; Docker restarts on a version change; host facts parsing and drift; error translation and history sentences; progress steps; the report's verdict; arm64 download names; the arch check on a node; HTTP retries; the new commands' parsing |
+| `test_day_two.py` | backup and restore scripts and order; Docker restarts when the daemon runs other binaries; a restore checks the archive and puts the old data back when it fails (its swap script run by real bash); a Gitea upgrade backs up first; `pki rotate` reaches the egress proxy; `infra upgrade`; host facts parsing and drift; error translation and history sentences; progress steps; the report's verdict; arm64 download names; the arch check on a node; HTTP retries; the new commands' parsing |
 
 ## Integration tests
 

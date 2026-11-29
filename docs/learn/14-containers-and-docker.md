@@ -532,13 +532,13 @@ possible to run the whole flow, over ssh, in CI and on a laptop. It also found r
 2. Change `docker_client_config()` so that it also refuses to edit a file whose `proxies` is not a
    JSON object, instead of replacing it. Add a case to
    `test_docker_client_config_is_merged_and_only_ours_is_removed` in `tests/test_proxy.py`.
-3. `swarm.verifications()` and `compose.verifications()` now repeat six lines
+3. `swarm.verifications()` and `compose.verifications()` now repeat seven lines
    (`test_swarm_verifies_the_plugins_it_installs_like_compose` in `tests/test_infra.py` was added when
    swarm lacked two of them). Would a `docker_verifications(ctx)` in `infra/node/docker.py`, used by
    both, be simpler or just another layer? Decide with `keep-it-simple` in mind, and if you make it,
    keep every name the same.
-4. `install_docker` restarts the daemon only when its binaries, `daemon.json` or its unit changed
-   (`test_docker_restarts_only_when_its_config_changed` in `tests/test_infra.py`). On `lab-node-1`,
+4. `install_docker` restarts the daemon only when its binaries, `daemon.json` or its unit changed,
+   or the daemon runs another version than the binaries (`test_docker_restarts_only_when_its_config_changed` in `tests/test_infra.py`). On `lab-node-1`,
    start a container with `docker run -d --name keep ...`, run `outpost infra setup` again and check
    with `docker ps` that it was not restarted. Then edit `/etc/docker/daemon.json` by hand, run setup
    again, and explain what you see. Which of Docker's files need no restart at all, and why?

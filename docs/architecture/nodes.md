@@ -56,9 +56,9 @@ Stream (anything unrecognised is treated as apt). It fetches Gitea's signing key
 sources (moved aside, not deleted), and writes the Gitea source. The node's own distro or branch is
 tried along with what the last upload recorded (`state/upload.json`), and a probe asks Gitea for
 each one first (`dists/<distro>/Release`, `APKINDEX.tar.gz`, `repodata/repomd.xml`), so only what
-Gitea actually serves is written. The candidates are what Gitea serves: `upload` records the
-sources Gitea confirms, from the last record and the box, so a smaller box keeps the others. The trust part of step 2 works on all three families: Debian
-and Alpine have `update-ca-certificates` reading `/usr/local/share/ca-certificates/`, the RHEL
+Gitea actually serves is written. `upload` records only the sources Gitea confirms, from the last
+record and the box, so a smaller box keeps the others. The trust part of step 2 works on all three
+families: Debian and Alpine have `update-ca-certificates` reading `/usr/local/share/ca-certificates/`, the RHEL
 family has `update-ca-trust`.
 
 ## DNS for containers
@@ -98,8 +98,8 @@ into `/usr/local/bin`, with a systemd unit `/etc/systemd/system/docker.service` 
 ordered after `outpost-egress.service`. Another Docker version is replaced. The group `docker` is
 made, and the ssh user that ran `sudo` joins it. `/etc/docker/daemon.json` is `{"dns": [<node ip>]}`
 (no `registry-mirrors`: images are named by their Gitea copy). dockerd is restarted when the
-binaries were replaced, or `daemon.json` or the unit changed (a new node address, an Outpost
-upgrade); otherwise it keeps running with its containers. `certs.d` needs no restart: Docker reads
+binaries were replaced, `daemon.json` or the unit changed (a new node address, an Outpost
+upgrade), or the daemon runs another version than the binaries (or does not answer); otherwise it keeps running with its containers. `certs.d` needs no restart: Docker reads
 it on each pull. The Compose and buildx CLI plugins go to
 `/usr/local/lib/docker/cli-plugins/`, each unless it is at the pinned version. Nodes of a Compose
 infrastructure do not know about each other; each is a place to run `docker compose up`.
