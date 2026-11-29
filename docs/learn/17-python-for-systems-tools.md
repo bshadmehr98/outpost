@@ -231,16 +231,25 @@ and import cycles cannot form.
 Every `Host` method ends up in [`_run_with_ssh`](../../outpost/ssh/host.py) or `_copy_with_scp`:
 
 ```python
-        completed = subprocess.run(
-            ["ssh", *ssh_options(self.connect_timeout, self.config_file), self.alias, wrap_with_markers(command)],
-            input=stdin,
-            capture_output=True,
-            timeout=timeout,
-        )
+        try:
+            completed = subprocess.run(
+                ["ssh", *ssh_options(self.connect_timeout, self.config_file), self.alias, wrap_with_markers(command)],
+                input=stdin,
+                capture_output=True,
+                timeout=timeout,
+            )
+        except subprocess.TimeoutExpired:
+            logger.debug("[%s] %s: timed out after %ds", self.alias, label, timeout)
+            raise Unreachable(
+                f"[{self.alias}] `{label}` did not finish within {timeout}s; the server may be overloaded or "
+                "the connection hung. Run it again, or log in and look."
+            ) from None
 ```
 
-A list, so the laptop's shell never sees it. The script goes on stdin (`input=`), so it can be any size
-and contain any quote. The output is captured as bytes and decoded with `errors="replace"`
+A list, so the laptop's shell never sees it. `TimeoutExpired` is caught right there and becomes the
+package's own `Unreachable`, so callers that catch `SshError` (and `main()`, which prints it as one
+line) see it; `_copy_with_scp` does the same with `CommandFailed`. The script goes on stdin
+(`input=`), so it can be any size and contain any quote. The output is captured as bytes and decoded with `errors="replace"`
 ([`markers.py`](../../outpost/ssh/markers.py)'s `decode`), because a server can print anything. The
 remote command, `wrap_with_markers(command)`, is one string that the server's shell will parse: that
 is the ssh "joined with spaces" rule from above, and why `write()` quotes what it builds:
@@ -478,8 +487,12 @@ Against the lab (in a workspace where `outpost lab up` ran), turn on the DEBUG l
 watch every ssh call with its exit status and time:
 
 ```
-.venv/bin/python -c "import logging, sys; logging.basicConfig(level=logging.DEBUG); from outpost.cli import main; sys.exit(main(sys.argv[1:]))" hosts --refresh
+outpost --debug hosts --refresh          # or: OUTPOST_DEBUG=1 outpost hosts --refresh
 ```
+
+`show_debug_logs` in [`cli/output.py`](../../outpost/cli/output.py) is all it takes: one
+`StreamHandler` on the `outpost` logger, so the modules' `logging.getLogger(__name__)` loggers
+(`outpost.ssh.host`, `outpost.http`, ...) pass their lines up to it.
 
 See the tunnel the API rides on. While `outpost upload` runs in one terminal, in another:
 
@@ -510,12 +523,13 @@ impossible to debug.
 
 ## Exercises
 
-1. **A timeout is not a traceback.** `_run_with_ssh` passes `timeout=` to `subprocess.run`, but
-   nothing catches `subprocess.TimeoutExpired`, and it is not in `EXPECTED_ERRORS`, so a script that
-   hangs past its timeout ends `outpost` with a traceback. Catch it in `_run_with_ssh` and raise
-   `Unreachable` with the alias, the label and the timeout. Prove it in
-   [`tests/test_ssh.py`](../../tests/test_ssh.py) by monkeypatching `subprocess.run` in
-   `outpost.ssh.host` to raise `TimeoutExpired`.
+1. **A timeout is not a traceback.** `_run_with_ssh` once let `subprocess.TimeoutExpired` escape,
+   so a hung script ended `outpost` with a traceback (fixed in
+   [design/changes/0009](../../design/changes/0009-cli-errors-and-supply-chain.md)). Read
+   `test_a_hung_ssh_command_is_unreachable_with_the_label_and_timeout` in
+   [`tests/test_ssh.py`](../../tests/test_ssh.py): how does it make ssh "hang" without a server?
+   Then find another `subprocess.run` with `timeout=` in `outpost/` and check that its
+   `TimeoutExpired` is handled.
 2. **Honour `Retry-After`.** When a 429 or 503 carries `Retry-After: <seconds>`, wait that long
    (capped at, say, 30 seconds) instead of `RETRY_WAIT[attempt]`. Add a test to
    [`tests/test_http.py`](../../tests/test_http.py) whose server sends the header, with `_sleep`

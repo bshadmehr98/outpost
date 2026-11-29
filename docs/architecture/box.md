@@ -78,7 +78,9 @@ group, and Outpost uses the distro as the group, so `rocky9` and `fedora40` meta
 ## Manifest, pack and signature
 
 `manifest.json` is written at the end of fetch and checked at the start of upload: a box
-whose files do not match is refused before anything is sent. Writing a new manifest removes
+whose files do not match is refused before anything is sent. "Match" goes both ways: every listed
+file must be there with its sha256, and every file in a kind's folder must be listed (upload sends
+every file of those folders, so an unlisted one would go up unchecked). Writing a new manifest removes
 an old `manifest.sig`, which signed the old one. `outpost pack` writes the manifest again and
 creates one `box-<kind>-<date>.tar.xz` per kind in `dist/` (`--out` picks another folder), so
 each file stays under the 2 GB limit of GitHub release assets, plus `box-manifest-<date>.tar.xz`
@@ -92,7 +94,9 @@ secrets/box.key      private key, never committed; the fetch workflow gets it as
 
 `outpost upload dist/*.tar.xz` unpacks into a temporary folder (a path that would land outside
 it is refused), checks the signature, verifies the manifest, and uploads. `upload` also takes the
-box folder itself. A signature that does not match `pki/box.pub` stops the upload; a box without
-`manifest.sig`, or a workspace without `pki/box.pub`, gets a warning and is uploaded. The
+box folder itself. A signature that does not match `pki/box.pub` stops the upload. The
+workspace's own `box/`, fetched on this laptop, may be unsigned. Any other box (`tar.xz` files or
+another folder) must be signed and checked: without `manifest.sig`, or without `pki/box.pub` to
+check it, it is refused unless `--allow-unsigned` is given, which uploads it with a warning. The
 [distribution reference](../reference/distribution.md) shows the GitHub workflow that produces
 a signed release every week.

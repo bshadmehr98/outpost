@@ -208,13 +208,17 @@ from Gitea can check again.
 [`box.py`](../../outpost/box.py) `write_manifest` runs at the end of every fetch:
 
 ```python
-        for path in sorted(p for p in root.rglob("*") if p.is_file()):
-            items.append({"path": str(path.relative_to(box)), "size": path.stat().st_size, "sha256": sha256_file(path)})
+    items = [
+        {"path": str(path.relative_to(box)), "size": path.stat().st_size, "sha256": sha256_file(path)}
+        for path in _files_of_every_kind(box)
+    ]
 ```
 
 and then removes any `manifest.sig`, because a signature of the old manifest is wrong for the new
 one. `verify_manifest` hashes every listed file again and returns lines like `missing: ...` and
-`corrupt: ...`.
+`corrupt: ...`; then it walks the kinds' folders the same way and returns `not in the manifest: ...`
+for every file the manifest does not list. Both directions matter: upload sends every file it finds
+in those folders, so a box must hold exactly what was listed and signed, no less and no more.
 
 ### Signing and checking
 
@@ -254,9 +258,11 @@ outside the target folder (`../../etc/...`, a classic attack on archive tools), 
 [`gitea/upload.py`](../../outpost/gitea/upload.py) checks in this order, before anything is sent:
 
 1. `_check_signature`: `Signature OK`; or a refusal, `manifest.sig does not match pki/box.pub. The box
-   was altered or signed with another key.`; or a *warning* when the box is unsigned or
-   `pki/box.pub` is missing.
-2. `upload_box` → `verify_manifest`: any missing or corrupt file stops the upload with
+   was altered or signed with another key.` When there is no signature to check (no `manifest.sig`,
+   or no `pki/box.pub`), it depends on where the box came from. The workspace's own `box/` never
+   left the laptop, so that is fine. Any other box (`tar.xz` files, a folder from a USB stick) could
+   have been swapped on the way, so it is refused, unless `--allow-unsigned` says you trust it.
+2. `upload_box` → `verify_manifest`: any missing, corrupt or unlisted file stops the upload with
    `The box does not match its manifest`.
 
 ### Where the chain hands over, honestly
@@ -271,7 +277,7 @@ Walk Outpost's chain with the three questions, and you find strong links and wea
 | apt | apt, inside `debian:<codename>` or `ubuntu:<codename>`: the signed `InRelease`, then each `.deb`'s hash | the distro's keys shipped in the image |
 | apk | apk, inside `alpine:<version>`: the signed `APKINDEX` | Alpine's keys shipped in the image |
 | rpm | TLS only: the fetch repo file says `gpgcheck=0` ([`fetch/rpm.py`](../../outpost/fetch/rpm.py)) | nothing |
-| files | TLS only | nothing: the pinned downloads in [`versions.py`](../../outpost/versions.py) carry no sha256 |
+| files | the sha256 pin of each pinned download, and a needs file's `sha256:` | `PINNED_SHA256` in [`versions.py`](../../outpost/versions.py), copied from each project's checksum file; TLS only for the Docker tgz and files without `sha256:` |
 
 Then the chain hands over to Gitea: it re-signs the Debian, Alpine and RPM indexes with its own
 keys, and nodes trust those keys and the CA. From Gitea onwards, the box's checks have been done
@@ -279,15 +285,21 @@ and the nodes trust whatever Gitea serves.
 
 The weak links are plain to see:
 
-- `versions.py` pins *versions* (`GITEA = "28.2.0"`, `K3S = "v1.37.1+k3s1"`) and builds URLs, but no
-  digest. `Http.download` can check a `sha256=`, and `fetch/files.py` calls it without one. The k3s
-  installer is `https://get.k3s.io`, whose content is not pinned at all.
+- `versions.py` pins a sha256 for every download but one: Docker publishes no checksum for the
+  static `docker-29.9.2.tgz`, so that file is checked by TLS only (`UNPINNED`). The pins were copied
+  from the projects' own checksum files, which is only as good as the day they were copied: a pin
+  says "the same bytes as then", not "good bytes".
+- The k3s installer has no published checksum at all. Outpost fetches `install.sh` at the git tag of
+  the pinned k3s and pins the sha256 of that file; before
+  [design/changes/0009](../../design/changes/0009-cli-errors-and-supply-chain.md) it came from
+  `https://get.k3s.io`, whatever that served on the day.
 - The Python lockfile readers ([`needs/python_lockfiles.py`](../../outpost/needs/python_lockfiles.py))
   turn `uv.lock`, `poetry.lock` and `Pipfile.lock` into `name==version` and drop their hashes;
-  `--hash=` options in a requirements file are skipped as pip options.
-- An unsigned box uploads with a warning, not a refusal.
+  `--hash=` options in a requirements file are skipped as pip options. pip's `--require-hashes`
+  wants a hash for every requirement, dependencies included, which does not fit Outpost's
+  per-package, per-platform downloads; the record above weighs it.
 
-None of these is hidden. Exercises 3 and 4 close two of them.
+None of these is hidden. Exercise 4 is about the npm side.
 
 ## Try it
 
@@ -350,6 +362,13 @@ target folder's path as text. Text prefixes lie about paths (`/tmp/out-evil` sta
 It now uses `Path.is_relative_to` on resolved paths (`test_unpack_rejects_escaping_paths`). Lesson:
 the same one as in chapter 10: compare structured things as structures.
 
+**The box held more than it listed.** `verify_manifest` checked every file the manifest listed,
+and the uploaders sent every file in each kind's folder. A wheel dropped into `box/pypi/`, or into
+a `box-pypi-*.tar.xz`, passed the check and went up, even from a signed box: "Signature OK" covered
+a list, not the folder. Now an unlisted file stops the upload
+(`test_verify_names_files_the_manifest_does_not_list` in `tests/test_box.py`). Lesson: a check
+must cover what the next step *uses*, not what the check happens to know about.
+
 **The trust the box cannot give.** [design/decisions.md](../../design/decisions.md) says lockfiles
 are the input because projects already pin there, and the security page says the box is only as
 good as what they pin. Signing made the box tamper-evident on the way; it never made it safe. Keep
@@ -359,19 +378,19 @@ the two apart when you explain the system to someone.
 
 1. Explain in two sentences why `npm/integrity` in a lockfile protects you from a compromised npm
    mirror, but a sha256 published next to a download on the same server does not.
-2. Make `outpost upload` refuse an unsigned box when `pki/box.pub` exists (a box from a workspace
-   that signs should always be signed). Update `test_upload_warns_when_it_cannot_check_the_signature`
-   in `tests/test_cli_commands.py` and add a case for the refusal.
-3. Add an optional `sha256` to the pinned downloads in `versions.py` (a field in `_file`), pass it
-   through `FileNeed` to `http.download(url, dest, sha256=...)` in `fetch/files.py`, and test the
-   mismatch in `tests/test_fetch.py` (`test_files_fetch_skips_existing` shows how to fake a download).
+2. `outpost upload` allows the workspace's own `box/` unsigned, but refuses any other unsigned box.
+   Read `_check_signature` in `gitea/upload.py` and the tests `test_upload_*` in
+   `tests/test_cli_commands.py`. What could an attacker who can write to your laptop's `box/` do
+   that this rule does not stop? What would stop it?
+3. When Docker is bumped to 29.10 or later, it publishes `docker-<v>.tgz.sha256`. Write down the
+   steps to pin it: where the value comes from, what goes in `PINNED_SHA256`, what leaves
+   `UNPINNED`, and which test then fails if you forget one arch (`tests/test_needs.py`).
 4. `check_integrity` handles one hash. An SRI string may list several, separated by spaces
    (`sha512-... sha1-...`). Make it accept the string when the strongest listed hash matches, and
    test it in `tests/test_fetch.py`.
-5. `upload` checks the files the manifest *lists*, but uploads every file it finds in each kind's
-   folder. Add a file to a box after `write_manifest` and see what happens. Write a test in
-   `tests/test_gitea_client.py` that shows it, then decide whether `verify_manifest` should also
-   report files that are not listed.
+5. Add a file to a copy of a box after `write_manifest` and run `verify_manifest` on it: it says
+   `not in the manifest`. Now add a file *outside* the kinds' folders (`box/README`). Why is that
+   one not reported, and why is that safe? (Look at what `upload_box` sends.)
 6. Pulling an image by tag follows an index to a per-platform manifest by digest. Does
    `Registry.pull` check the bytes of that manifest against the digest? Read `oci/registry.py` and
    add the check, with a test in `tests/test_oci.py`.

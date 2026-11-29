@@ -36,7 +36,12 @@ files:                           # anything with a URL; stored in Gitea's generi
     name: jq
     version: "1.7.1"            # optional; default latest
     filename: jq                 # optional; default is the last part of the URL
+    sha256: 5942c9b0934e510ee61eb3e30273f1b3fe2590df93933a93d7c58b81d19c8ff5   # optional; fetch refuses a file that does not match
 ```
+
+With `sha256:`, `fetch` checks the download and refuses one that does not match (the other files go
+on); a file already in the box that does not match is downloaded again. Outpost's own pinned
+downloads (Gitea, k3s, ...) always carry one, from `outpost/versions.py`.
 
 ## How each kind is fetched
 

@@ -176,8 +176,10 @@ exports.
 
 ## 4. The commands
 
-`outpost [--dir DIR] [--version] <command>`. `--dir` is the workspace (default: the current
-directory). Each command is one module in [../outpost/cli/](../outpost/cli/__init__.py) with
+`outpost [--dir DIR] [--version] [--debug] <command>`. `--dir` is the workspace (default: the
+current directory). `--debug`, or `OUTPOST_DEBUG=1`, sends the DEBUG lines every module logs (each
+ssh, scp, HTTP, openssl and docker call, with its outcome and time) to stderr, as
+`<time> <logger> <message>`; they hold no secret (G-14). Each command is one module in [../outpost/cli/](../outpost/cli/__init__.py) with
 `add_parser()` and `run(args) -> exit code`.
 
 ### 4.1 Exit codes and errors
@@ -209,7 +211,7 @@ valid `servers.yml`) or only the workspace (needs a `servers.yml`, but works whi
 | `gitea info` | system | prints `state/gitea.json` and the server's seal status | nothing | Gitea was never set up |
 | `gitea backup [--out DIR] [--keep-on-server]` | system | stops Gitea, archives `/var/lib/gitea/data` and `/etc/gitea`, starts it, copies the archive to the laptop | `backups/gitea-<name>-<stamp>.tar.gz`, `state/backup.json` | Gitea is not installed |
 | `gitea restore <archive>` | system | copies the archive up, moves the current data aside, extracts, puts the laptop's certificate back, starts Gitea, checks the token | `state/gitea.json` (`restored_from`, `restored_at`) | the archive is missing, or Gitea is not installed |
-| `upload [source ...]` | system | checks the box, pushes every kind, builds and pushes the config image (§4.4) | `state/upload.json` | a source is missing, the signature or manifest does not match |
+| `upload [source ...] [--allow-unsigned]` | system | checks the box, pushes every kind, builds and pushes the config image (§4.4) | `state/upload.json` | a source is missing, the signature or manifest does not match, or a box from elsewhere is unsigned or cannot be checked (without `--allow-unsigned`) |
 | `infra setup <name>` | system | every node: prepare, runtime; the runner on the first node; then verify (§4.5) | `state/infra-<name>.json`, `state/verify-<name>.json`, `state/hosts/` | a step failed, or a verification failed |
 | `infra verify <name>` | system | runs the verifications on every node; changes nothing on them | `state/verify-<name>.json`, `state/hosts/` | a verification failed |
 | `infra upgrade <name>` | system | `apt-get upgrade`, `apk upgrade` or `dnf upgrade` on each node, from Gitea, sealed throughout | `state/hosts/` | the upgrade failed on a node |
@@ -269,10 +271,13 @@ them. Runners belong to the organisation, which is why the API token needs no ad
 
 1. Every source must exist. A folder is used as it is; `tar.xz` files are unpacked into a temporary
    folder (paths that would land outside it are refused).
-2. **Signature**: valid goes on; invalid stops with an error; no `manifest.sig`, or no
-   `pki/box.pub`, prints a `warning:` line and goes on.
+2. **Signature**: valid goes on; invalid stops with an error. No `manifest.sig`, or no
+   `pki/box.pub` to check it: for the workspace's own `box/` (no source, or that folder) one line
+   says so and it goes on; any other box stops with what to do, unless `--allow-unsigned`, which
+   prints a `warning:` line and goes on.
 3. Work out the Gitea and proxy endpoints; open the ssh tunnel to the Gitea server's port 443.
-4. **Manifest**: every file listed must be there with its sha256, before anything is sent.
+4. **Manifest**: every file listed must be there with its sha256, and every file under a kind's
+   folder must be listed (the uploaders send every file of those folders), before anything is sent.
 5. Upload the kinds in this order: files, pypi, npm, apt, apk, rpm, images. Gitea answers 409 for a
    file it has; that counts as "already there". An image counts as uploaded only when Gitea got a new
    blob or the tag moved, and no manifest is sent when the tag already names it.
@@ -351,7 +356,8 @@ unknown key is a `ConfigError`. Trailing slashes are dropped.
 | `alpine` | `https://dl-cdn.alpinelinux.org/alpine` |
 | `rocky`, `alma`, `fedora`, `centos_stream` | `https://dl.rockylinux.org/pub/rocky`, `https://repo.almalinux.org/almalinux`, `https://dl.fedoraproject.org/pub/fedora/linux`, `https://mirror.stream.centos.org` |
 | `github` | `https://github.com` (also used for `github.com` links in `files:`) |
-| `gitea_dl`, `docker_static`, `k3s_install`, `gitea_runner_dl` | `https://dl.gitea.com/gitea`, `https://download.docker.com/linux/static/stable`, `https://get.k3s.io`, `https://gitea.com/gitea/runner/releases/download` |
+| `gitea_dl`, `docker_static`, `gitea_runner_dl` | `https://dl.gitea.com/gitea`, `https://download.docker.com/linux/static/stable`, `https://gitea.com/gitea/runner/releases/download` |
+| `k3s_install` | empty: `<github>/k3s-io/k3s/raw/<K3S tag>/install.sh`. A URL set here must serve that same file: it is checked against the pin (§10) |
 
 ### 5.3 Needs files
 
@@ -368,7 +374,7 @@ unknown key is a `ConfigError`. Trailing slashes are dropped.
 | `apt` | `{distro, packages}` or a list of them | a Debian or Ubuntu codename |
 | `apk` | `{branch, packages}` or a list | an Alpine branch, `v3.20` (not `edge`) |
 | `rpm` | `{distro, packages}` or a list | `rocky9`, `alma9`, `fedora40`, `stream9` |
-| `files` | list of `{url, name, version, filename}` | `version` defaults to `latest`, `filename` to the last part of the URL |
+| `files` | list of `{url, name, version, filename, sha256}` | `version` defaults to `latest`, `filename` to the last part of the URL; `sha256` (64 hex digits, optional) is checked by fetch |
 
 Outpost adds to the needs ([../outpost/needs/pinned.py](../outpost/needs/pinned.py)): Gitea always;
 CoreDNS and the runner when there is any infrastructure; Docker, Compose and buildx for compose or
@@ -725,24 +731,33 @@ Tests: `tests/test_gitea_setup.py::test_setup_replaces_a_token_this_gitea_does_n
 
 **G-13. Secrets never go on a command line on a server.** The API token reaches `curl` on stdin,
 the admin password through Gitea's random password and a `curl -K -` here-document, the runner's
-registration token in `GITEA_RUNNER_REGISTRATION_TOKEN`; scripts go to `bash -s` on stdin.
+registration token in `GITEA_RUNNER_REGISTRATION_TOKEN`; scripts go to `bash -s` on stdin. One
+exception, a known limit (§11): the swarm join token is on `docker swarm join --token`'s command line
+on the joining worker, since Docker reads it nowhere else.
 Tests: `tests/test_gitea_setup.py::test_the_token_is_never_on_a_command_line`,
 `test_token_works_hands_curl_the_header_on_stdin`, `test_admin_password_never_on_a_command_line`;
 `tests/test_demo.py::test_runner_labels_and_install` (no `--token`).
 
 **G-14. Secrets stay in `secrets/`, mode 600.** No state file, log line, error message or report
-holds a token, password or key.
+holds a token, password or key. The debug logs (`--debug`) name a script by its first line, and no
+script that carries a secret has it there; HTTP lines drop the query and never show headers.
 Tests: `tests/test_workspace.py::test_state_and_secrets` (mode 600); `tests/test_box.py::test_signing`
-(the box key is 600). That no state file, log or report holds a secret: no test yet.
+(the box key is 600); `tests/test_infra.py::test_no_script_that_carries_a_secret_shows_it_in_its_label`.
+That no state file or report holds a secret: no test yet.
 
-**G-15. A box is checked before anything is uploaded.** Every file must match the manifest's
-sha256; a `manifest.sig` that does not match `pki/box.pub` stops the upload; a box that cannot be
-checked says so with a `warning:` line; a new manifest drops an old signature; an archive cannot
-write outside its folder.
-Tests: `tests/test_box.py::test_manifest_write_and_verify`, `test_signing`,
+**G-15. A box is checked before anything is uploaded.** Every file under a kind's folder must be
+listed in the manifest with its sha256 (none missing, none changed, none extra); a `manifest.sig`
+that does not match `pki/box.pub` stops the upload; a box from elsewhere (not the workspace's own
+`box/`) must carry a valid signature unless `--allow-unsigned`, which says so with a `warning:` line;
+a new manifest drops an old signature; an archive cannot write outside its folder.
+Tests: `tests/test_box.py::test_manifest_write_and_verify`, `test_verify_names_files_the_manifest_does_not_list`,
+`test_a_fetched_pypi_folder_lists_its_requirements_files`, `test_signing`,
 `test_a_new_manifest_drops_the_signature_of_the_old_one`, `test_unpack_rejects_escaping_paths`;
-`tests/test_cli_commands.py::test_upload_warns_when_it_cannot_check_the_signature`. That `upload`
-stops on a mismatching manifest or an invalid signature: no test yet.
+`tests/test_gitea_client.py::test_upload_box_refuses_a_file_the_manifest_does_not_list` (nothing is
+sent); `tests/test_cli_commands.py::test_upload_of_the_own_box_goes_on_unsigned`,
+`test_upload_refuses_an_unsigned_box_from_elsewhere`, `test_upload_refuses_a_box_it_cannot_check`,
+`test_allow_unsigned_uploads_with_a_warning`. That `upload` stops on an invalid signature: no test
+yet.
 
 **G-16. Nodes use Gitea only, over TLS they verify.** Every client points at Gitea and trusts the
 private CA; no insecure flag is written anywhere; stock package sources are moved aside (on nodes)
@@ -824,21 +839,32 @@ nothing of `infra`. No test checks the whole table yet.
 navigation.** Tests: `tests/test_docs.py::test_relative_links_resolve`,
 `test_every_docs_page_is_in_the_navigation`.
 
+**G-28. Pinned downloads are checked against a known sha256.** Every file in `versions.py`, but the
+Docker static tgz (`UNPINNED`: Docker publishes no checksum for 29.9.2), has a sha256 in
+`PINNED_SHA256`, and `fetch` refuses a download that does not match it, whichever mirror served it;
+a file already in the box that does not match is fetched again. A needs file's `sha256:` is checked
+the same way. A version bump without its checksums fails a test.
+Tests: `tests/test_needs.py::test_every_pinned_download_has_a_sha256_but_the_named_ones`,
+`test_the_k3s_installer_is_the_one_of_the_pinned_tag`, `test_files_entries_take_an_optional_sha256`;
+`tests/test_fetch.py::test_pinned_files_are_checked_against_their_sha256`,
+`test_a_file_in_the_box_that_does_not_match_its_pin_is_fetched_again`.
+
 ## 10. Pinned versions and supported platforms
 
-[../outpost/versions.py](../outpost/versions.py). Bump a version there, then `fetch`, `upload` and
-set up again.
+[../outpost/versions.py](../outpost/versions.py). Bump a version there, with its sha256 for each CPU
+type in `PINNED_SHA256` (from the project's published checksum file), then `fetch`, `upload` and set
+up again. Every file below has a sha256 pin but the Docker tgz (G-28).
 
 | piece | version | fetched when | from (default mirror) |
 |---|---|---|---|
 | Gitea | 28.2.0 | always | `dl.gitea.com/gitea/<v>/gitea-<v>-linux-<arch>` |
 | CoreDNS | 1.15.0 | any infrastructure | GitHub release `coredns_<v>_linux_<arch>.tgz` |
 | Gitea runner | 5.2.2 | any infrastructure | `gitea.com/gitea/runner/releases/download/v<v>/` |
-| Docker (static) | 29.9.2 | compose or swarm | `download.docker.com/linux/static/stable/<x86_64\|aarch64>/` |
+| Docker (static) | 29.9.2 | compose or swarm | `download.docker.com/linux/static/stable/<x86_64\|aarch64>/` (no sha256 published, so not pinned) |
 | Docker Compose | 5.6.1 | compose or swarm | GitHub release |
 | buildx | 0.38.1 | compose or swarm | GitHub release |
 | k3s, its airgap images | v1.37.1+k3s1 | k3s | GitHub release |
-| k3s installer | (tagged with the k3s version) | k3s | `https://get.k3s.io`, as it is that day |
+| k3s installer | the k3s tag | k3s | `install.sh` at the tag: `github.com/k3s-io/k3s/raw/<tag>/install.sh` (its sha256 pinned by Outpost: k3s publishes none) |
 | tinyproxy | the distro's package | with an egress proxy | the distro's archive, through the apt or rpm fetcher |
 
 CPU types ([../outpost/versions.py](../outpost/versions.py) `ARCHES`): `amd64` (default, tested) and
@@ -862,11 +888,11 @@ The full list is [docs/reference/limits.md](../docs/reference/limits.md); the se
 [docs/architecture/security.md](../docs/architecture/security.md). The ones that matter most for the
 design:
 
-- **Pinned downloads have no sha256 pins.** `versions.py` names a version and a URL, and `fetch`
-  trusts what the URL serves over HTTPS. The box's manifest records the sha256 of what was fetched,
-  but nothing checks it against a known value.
-- **The k3s installer is not pinned.** It comes from `https://get.k3s.io` as it is on the day of
-  the fetch, not from a commit, although it is stored under the k3s version.
+- **The Docker static tgz has no sha256 pin.** Docker publishes no checksum for 29.9.2; every other
+  pinned download is checked (G-28). Python lockfile hashes are read as `name==version` and not
+  checked (design/changes/0009, 4c).
+- **The swarm join token is on a command line** on the joining worker while `docker swarm join` runs
+  (G-13).
 - **No certificate expiry monitoring.** Gitea's certificate is valid 825 days and the CA 3650 days
   ([../outpost/pki.py](../outpost/pki.py)). Nothing warns before they expire; `pki rotate` replaces
   both.

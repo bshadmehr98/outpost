@@ -287,6 +287,12 @@ without this, which is why every check but apt's passed. The URL is now the Gite
 always reached by name, so the two can no longer be equal. Lesson: a proxy's name and the names on
 `NO_PROXY` should not overlap, however harmless it looks.
 
+**A signed box that held more than it signed.** `upload` checked every file its manifest listed,
+and its uploaders sent every file in each kind's folder. A wheel added to `box/pypi/`, or to a
+`box-pypi-*.tar.xz`, passed with "Signature OK" and went into Gitea. Now an unlisted file stops the
+upload ([0009](changes/0009-cli-errors-and-supply-chain.md)). Lesson: a check must cover what the
+next step uses, not only what the check knows about.
+
 ## Implementation decisions
 
 From now on, a small choice made while building, where the design leaves a question open, gets a

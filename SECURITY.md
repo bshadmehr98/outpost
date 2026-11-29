@@ -26,7 +26,9 @@ credits you unless you ask otherwise.
 ## Known limits
 
 These are documented, not vulnerabilities: root on a server can open the seal (and the egress log shows
-it); the seal does not filter inbound traffic; Actions jobs run as root on the runner node; the pinned
-downloads in `outpost/versions.py` carry no sha256 pins yet. See
+it); the seal does not filter inbound traffic; Actions jobs run as root on the runner node; the Docker
+static tgz is the one pinned download without a sha256 pin (Docker publishes none for 29.9.2); Python
+lockfile hashes are not checked; the swarm join token is on `docker swarm join`'s command line on the
+worker while it joins. See
 [docs/reference/limits.md](docs/reference/limits.md) and
 [docs/architecture/security.md](docs/architecture/security.md).

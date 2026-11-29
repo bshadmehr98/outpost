@@ -2,7 +2,7 @@
 
 ## Status
 
-`accepted` (asked for by the maintainer 2026-11-29). Built on the branch `fix/cli-and-supply-chain`.
+`accepted` (asked for by the maintainer 2026-11-29). Implemented on the branch `fix/cli-and-supply-chain`.
 
 ## Context
 
@@ -263,10 +263,13 @@ New and changed guarantees ([design/current.md §9](../current.md#9-guarantees))
 - `tests/test_cli_commands.py::test_upload_of_the_own_box_goes_on_unsigned`,
   `test_upload_refuses_an_unsigned_box_from_elsewhere`, `test_upload_refuses_a_box_it_cannot_check`,
   `test_allow_unsigned_uploads_with_a_warning`, `test_debug_flag_and_variable_show_the_debug_logs`,
-  `test_a_hung_server_ends_as_one_error_line`.
+  `test_without_debug_no_debug_line_is_shown`.
 - `tests/test_ssh.py::test_a_hung_ssh_command_is_unreachable_with_the_label_and_timeout`,
   `test_a_hung_scp_is_a_command_failed`, `test_scp_timeout_grows_with_the_file`,
-  `test_no_script_that_carries_a_secret_shows_it_in_its_label`.
+  `test_a_hung_server_is_unreachable_in_hosts_and_the_others_go_on`.
+- `tests/test_infra.py::test_no_script_that_carries_a_secret_shows_it_in_its_label`.
+- `tests/test_day_two.py::test_explain_knows_the_common_failures` (the dashboard explains the new
+  manifest and timeout errors).
 - `tests/test_fetch.py::test_pinned_files_are_checked_against_their_sha256`,
   `test_a_file_in_the_box_that_does_not_match_its_pin_is_fetched_again`.
 - `tests/test_needs.py::test_files_entries_take_an_optional_sha256`,

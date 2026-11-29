@@ -229,6 +229,15 @@ registration token goes in an environment variable (`register_script` in
         f"HOME={RUNNER_HOME} GITEA_RUNNER_REGISTRATION_TOKEN={shlex.quote(registration_token)} "
 ```
 
+A command line is not the only place a secret leaks. `Host.run` names each script by its first line
+in the debug log (`outpost --debug`) and in an `Unreachable` error, so no script that carries a
+secret may have it on its first line. One did: the swarm join, `docker swarm join --token
+SWMTKN-...`, whose first 70 characters were its label. It now starts with a comment line, and
+`test_no_script_that_carries_a_secret_shows_it_in_its_label` in
+[`tests/test_infra.py`](../../tests/test_infra.py) checks every script that carries one. The swarm
+token is still on `docker`'s command line on the joining worker for a moment, because Docker reads
+it from nowhere else: a known limit, written down in [limits](../reference/limits.md).
+
 Three unit tests hold these in place: `test_the_token_is_never_on_a_command_line`,
 `test_admin_password_never_on_a_command_line` and `test_token_works_hands_curl_the_header_on_stdin`
 (which runs the script with a fake curl that records its argv and its stdin) in
@@ -240,31 +249,36 @@ Checked:
 
 - `fetch` downloads over TLS, and every download goes through `.part` and is hashed as it streams
   ([chapter 17](17-python-for-systems-tools.md)).
-- The box has a manifest with every file's sha256; `upload` refuses a box that does not match it
-  (`verify_manifest` in [`box.py`](../../outpost/box.py)).
+- The box has a manifest with every file's sha256; `upload` refuses a box that does not match it,
+  in both directions: a listed file missing or changed, or a file in a kind's folder that is not
+  listed (`verify_manifest` in [`box.py`](../../outpost/box.py)).
 - `outpost pack` signs the manifest with ed25519, and `upload` refuses a signature that does not match
-  `pki/box.pub`.
-- Image blobs are downloaded with `sha256=` their digest ([`oci/registry.py`](../../outpost/oci/registry.py)).
-
-Not checked, and worth knowing:
-
-- An *unsigned* box is uploaded with a warning, not refused
+  `pki/box.pub`. A box from elsewhere must be signed
   ([`gitea/upload.py`](../../outpost/gitea/upload.py)):
 
   ```python
-    if found == boxmod.UNSIGNED:
-        log("warning: the box is not signed (no manifest.sig), so its signature is not checked")
+    if own_box:
+        log(f"box/ is this workspace's own and not signed, which is fine: it never left this machine ({problem})")
+    elif allow_unsigned:
+        log(f"warning: {problem}; uploading it anyway (--allow-unsigned)")
   ```
 
-  A signed box is also uploaded with only a warning when the laptop has no `pki/box.pub` to check it
-  with.
+  and otherwise it raises. Only the workspace's own `box/`, which never left the laptop, may be
+  unsigned; `--allow-unsigned` is the explicit way to say "I trust where this came from".
+- Image blobs are downloaded with `sha256=` their digest ([`oci/registry.py`](../../outpost/oci/registry.py)).
+- The pinned downloads in [`versions.py`](../../outpost/versions.py) carry a sha256 each
+  (`PINNED_SHA256`), copied from the projects' checksum files, and
+  [`fetch/files.py`](../../outpost/fetch/files.py) passes it to `http.download`. The k3s installer
+  is the `install.sh` of the pinned k3s tag, pinned the same way.
 
-- The pinned downloads in [`versions.py`](../../outpost/versions.py) have versions but no sha256:
-  [`fetch/files.py`](../../outpost/fetch/files.py) calls `http.download(url, dest)` without one. TLS
-  to GitHub or dl.gitea.com is the only check.
-- The k3s installer comes from `https://get.k3s.io` (`k3s_install` in
-  [`config/mirrors.py`](../../outpost/config/mirrors.py)), a script whose content is whatever that URL
-  serves on the day you fetch, stored under the k3s version's name.
+Not checked, and worth knowing:
+
+- The Docker static tgz has no pin: Docker publishes no checksum for 29.9.2. TLS to
+  download.docker.com is the only check for that one file.
+- A pin proves "the same bytes as on the day it was copied", nothing more. Copying the checksum from
+  the same server as the file is trust on first use; it stops a changed file or a bad mirror later,
+  not a release that was bad from the start.
+- Python lockfile hashes are dropped ([chapter 11](11-integrity.md)).
 - Content is not vetted. If a lockfile pins a malicious version, the box contains it. The gain is that
   the list is explicit and reviewable (`outpost needs`).
 
@@ -404,13 +418,15 @@ names the bug.
    Why is it 644? (`scp` logs in as the ssh user.) Make it readable by that user only (`chown` to
    `$SUDO_USER` when set, mode 600) and set mode 0600 on the laptop's copy too. Update
    `test_backup_pauses_gitea_archives_and_copies_home` in [`tests/test_day_two.py`](../../tests/test_day_two.py).
-3. **Refuse an unsigned box, on request.** Add a `--require-signature` flag to `outpost upload` that
-   turns the "not signed" warning into an error. Test it in
-   [`tests/test_gitea_client.py`](../../tests/test_gitea_client.py) or
-   [`tests/test_cli_commands.py`](../../tests/test_cli_commands.py).
-4. **Pin by hash.** Add an optional `sha256` to the pinned files in `versions.py` and pass it to
-   `http.download` in [`fetch/files.py`](../../outpost/fetch/files.py). What does it cost every time a
-   version is bumped? Which file can never have a fixed hash, and why? (Look at `k3s-install`.)
+3. **Who decides a box is trusted?** `outpost upload` refuses an unsigned box from elsewhere unless
+   `--allow-unsigned` is given (read `_check_signature` in
+   [`gitea/upload.py`](../../outpost/gitea/upload.py) and
+   [design/changes/0009](../../design/changes/0009-cli-errors-and-supply-chain.md)). Write the
+   threat each case answers: the own `box/`, a signed archive, an unsigned folder on a USB stick.
+   Which one does the flag reopen, and who carries that risk?
+4. **Pin by hash.** `PINNED_SHA256` in `versions.py` holds a sha256 for each pinned file. What does
+   it cost every time a version is bumped, and which test reminds you? `k3s-install` used to come
+   from `get.k3s.io`, which could never have a fixed hash: why, and what changed so it could?
 5. **Option injection.** `SSH_ALIAS` in [`ui/reach.py`](../../outpost/ui/reach.py) allows an alias that
    starts with `-`, and the alias is passed to `ssh` as an argument. What could `-oProxyCommand=...` not
    do here, and what could `-Fsomething` do? Fix it by refusing a leading `-` (or by passing `--` before
