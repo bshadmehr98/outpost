@@ -37,6 +37,7 @@ class FakeHost(Host):
         self.scripts: list[str] = []
         self.files: dict[str, str] = {}
         self.puts: list[tuple[str, str]] = []
+        self.put_modes: dict[str, str] = {}  # remote -> the mode put was asked for
         self.gets: list[tuple[str, str]] = []
 
     def run(self, script: str, raise_on_failure: bool = False, timeout: int = 0) -> Result:
@@ -58,6 +59,7 @@ class FakeHost(Host):
 
     def put(self, local: Path, remote: str, mode: str = "0644", via: str = "/tmp") -> None:
         self.puts.append((str(local), remote))
+        self.put_modes[remote] = mode
 
     def get(self, remote: str, local: Path) -> Path:
         self.gets.append((remote, str(local)))
