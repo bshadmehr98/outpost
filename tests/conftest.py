@@ -103,6 +103,7 @@ class FakeGitea:
         self.manifests: dict[tuple[str, str], tuple[bytes, str]] = {}
         self.uploads: dict[str, str] = {}
         self.requests: list[tuple[str, str]] = []
+        self.authorizations: list[tuple[str, str]] = []  # (path, the Authorization header sent)
         self.server: ThreadingHTTPServer | None = None
         self.url = ""
 
@@ -193,6 +194,7 @@ class _Handler(BaseHTTPRequestHandler):
         """The first route whose pattern matches the path answers. Routes in token_routes need the
         registry token, as Gitea's /v2/ API does; the rest are answered without it."""
         self.gitea.requests.append((method, self.path))
+        self.gitea.authorizations.append((self.path, self.headers.get("Authorization", "")))
         body = self._body() if method in ("POST", "PUT") else b""
         for routes in (open_routes, token_routes):
             if routes is token_routes and not self._authed():
