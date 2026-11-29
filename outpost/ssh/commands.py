@@ -23,6 +23,25 @@ def first_of(tries: list[str]) -> str:
 
 # -- files ------------------------------------------------------------------------------
 
+# The user ssh logged in as, in a script Host runs as root. A non-root user runs scripts through
+# `sudo -n`, and sudo sets SUDO_USER to that user's name; logged in as root, there is no SUDO_USER.
+# ${X:-root} gives "root" when X is unset (and works under `set -u`).
+SSH_USER = '"${SUDO_USER:-root}"'
+
+# umask takes away permissions from every file the shell makes from then on: 077 takes away all of the
+# group's and others', so a new file is 600 (and a folder 700) until a chmod opens it to what was asked.
+ONLY_OWNER_FOR_NEW_FILES = "umask 077"
+
+
+def make_private_folder_for_ssh_user(parent: str) -> str:
+    """A command that makes a new folder in parent that only the ssh user (and root) can enter, and
+    prints its path, such as "/tmp/outpost-Xk3v9QaZ".
+
+    mktemp -d makes the folder with a random name (another user cannot make it first) and mode 700.
+    chown gives it to the ssh user, so scp, which logs in as that user, can write into it.
+    """
+    return f'folder=$(mktemp -d {parent}/outpost-XXXXXXXX) && chown {SSH_USER} "$folder" && echo "$folder"'
+
 
 def print_owner_and_permissions(file: str) -> str:
     """A command that prints a file's owner, group and permissions, such as "root root 644".
