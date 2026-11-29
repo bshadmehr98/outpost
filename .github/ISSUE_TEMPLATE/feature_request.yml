@@ -1,0 +1,20 @@
+name: Feature request
+description: Something Outpost should do.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you are trying to do on your air-gapped system, and what stops you today.
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you would like
+      description: The command or servers.yml you would want to write, if you have one in mind.
+  - type: textarea
+    id: seal
+    attributes:
+      label: The seal
+      description: Does it need anything from outside the box and Gitea, or an exception to the seal?

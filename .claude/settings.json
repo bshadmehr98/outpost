@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(scripts/check.sh*)",
+      "Bash(scripts/format.sh*)",
+      "Bash(.venv/bin/python -m pytest*)",
+      "Bash(.venv/bin/ruff*)",
+      "Bash(.venv/bin/pyright*)",
+      "Bash(.venv/bin/outpost --help)",
+      "Bash(.venv/bin/outpost * --help)",
+      "Bash(git status*)",
+      "Bash(git diff*)",
+      "Bash(git log*)",
+      "Bash(git show*)",
+      "Bash(git switch*)",
+      "Bash(git add*)",
+      "Bash(git commit*)",
+      "Bash(gh pr view*)",
+      "Bash(gh pr diff*)",
+      "Bash(gh pr list*)",
+      "Bash(gh pr checks*)",
+      "Bash(gh issue view*)",
+      "Bash(gh run list*)",
+      "Bash(gh run view*)"
+    ],
+    "ask": [
+      "Bash(outpost gitea*)",
+      "Bash(outpost upload*)",
+      "Bash(outpost infra*)",
+      "Bash(outpost egress*)",
+      "Bash(outpost proxy*)",
+      "Bash(outpost pki*)",
+      "Bash(outpost demo push*)",
+      "Bash(.venv/bin/outpost gitea*)",
+      "Bash(.venv/bin/outpost upload*)",
+      "Bash(.venv/bin/outpost infra*)",
+      "Bash(.venv/bin/outpost egress*)",
+      "Bash(.venv/bin/outpost proxy*)",
+      "Bash(.venv/bin/outpost pki*)",
+      "Bash(.venv/bin/outpost demo push*)"
+    ],
+    "deny": [
+      "Bash(git push origin main*)",
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
+      "Bash(twine*)",
+      "Read(./secrets/**)",
+      "Read(./backups/**)"
+    ]
+  },
+  "enabledPlugins": {
+    "pyright-lsp@claude-plugins-official": true,
+    "pr-review-toolkit@claude-plugins-official": true
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|NotebookEdit",
+        "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/guard-main.sh" }]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/format-python.sh" }]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "if": "Bash(git push*)", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/after-push.sh" },
+          { "type": "command", "if": "Bash(gh pr create*)", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/after-push.sh" }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,35 @@
+name: Bug report
+description: Outpost did something different from what the docs say.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Never paste anything from `secrets/` or a backup: they hold Gitea's keys, passwords and tokens.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: The command you ran and the error line Outpost printed (it names the server).
+    validations: { required: true }
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations: { required: true }
+  - type: textarea
+    id: servers
+    attributes:
+      label: The servers
+      description: The distro of each server involved (`cat /etc/os-release`), the infrastructure type, arch (amd64 or arm64), lab or real servers.
+  - type: input
+    id: version
+    attributes:
+      label: outpost --version
+    validations: { required: true }
+  - type: textarea
+    id: logs
+    attributes:
+      label: More output
+      description: The full output, `outpost infra verify` lines, or the relevant `state/*.json` (no secrets).
+      render: text
