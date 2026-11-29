@@ -388,6 +388,18 @@ sources and reports `tail`'s status anyway. The fixes are all visible in
 Lessons from the record: "every 'only X' check needs an 'at least one X' half; and in a shell check, a
 pipeline's status is its last command's."
 
+**`!` and `pipefail` together.** The "none points elsewhere" half of the apt check was
+`! grep -rhs '^deb ' /etc/apt/sources.list /etc/apt/sources.list.d/ | grep -v <gitea>`. Setup parks
+`/etc/apt/sources.list`, so on every node it set up the first `grep` exits 2 (a missing file, even with
+`-s`). Under `pipefail` the pipeline's status is then 2 whatever the second `grep` found, and `!` turns
+any failure into success: a foreign `deb` line in `sources.list.d/` passed. Now
+`no_line_other_than(lines, allowed)` in [`verify.py`](../../outpost/infra/verify.py) writes
+`! { lines || true; } | grep -vF -- allowed`, so only the second `grep` decides, and
+`run_sources_check` in [`tests/test_infra.py`](../../tests/test_infra.py) runs the checks under
+`pipefail`, as `Host.run` does (it did not, which is how this got past the tests). Lesson: `!` in
+front of a pipeline negates every way it can fail; make sure only one command can fail it
+([design/changes/0008](../../design/changes/0008-verifications-and-report.md)).
+
 **A flaky version check.** "coredns at pinned version" was once `coredns -version | grep -q 1.15.0`,
 and failed now and then after a reboot. `coredns -version` writes two lines; `grep -q` exits after the
 first; the second write dies of SIGPIPE; `pipefail` reports it. `output_contains` replaced it, and the
@@ -418,11 +430,13 @@ of the demo uses plain `str.replace` because `${{ secrets.X }}` and Python's `.f
    that `|| true` cover? What happens to the image if `apt-get install` fails? Rewrite it so only
    `systemctl mask` may fail (hint: a `{ ...; }` group), and prove it still builds with
    `outpost lab up`.
-2. **Both halves for npm.** The verification "npm points at gitea" in
-   [`verify.py`](../../outpost/infra/verify.py) only checks that `/etc/npmrc` names Gitea. Add the
-   second half: no `registry=` line that points anywhere else. Run it against good and bad files with
-   `run_like_host_run` in [`tests/test_infra.py`](../../tests/test_infra.py), the way
-   `test_sources_check_fails_without_a_gitea_source` does.
+2. **Both halves, and `!`.** "npm points at gitea" in [`verify.py`](../../outpost/infra/verify.py)
+   once checked only that `/etc/npmrc` names Gitea; read `npm_registry_is_gitea_only` for both halves
+   (and [design/changes/0008](../../design/changes/0008-verifications-and-report.md), section 3). Now
+   look at "pip points at gitea": `! grep -rqs extra-index-url /etc/pip.conf /root/.pip /root/.config/pip`.
+   `/root/.pip` is usually missing, so `grep` meets an error. Does this `!` have the problem that
+   `no_line_other_than` fixes? Read what `man grep` says about `-q` and the exit status, then prove
+   your answer with `bash -c 'set -o pipefail; ...'` and a temporary folder.
 3. **A tab in `/etc/hosts`.** `boot_script` looks for `' gitea.lab$'`, a space then the name. Many
    `/etc/hosts` files separate with tabs. What does the script do on a file that already has
    `172.31.252.10<TAB>gitea.lab`? Change the pattern to `[[:space:]]name$`, and update the expected text

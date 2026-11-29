@@ -400,8 +400,10 @@ registry's `dists/` files for GET only, so every HEAD got 405 and every apt node
 none, and the index verification ran `apt-get update | tail -3`, whose status is `tail`'s. The
 probe is now a GET, the sources verification needs at least one Gitea source per family, and the
 index verification takes the tool's own status. Lessons: probe with the request the client will
-make; every "only X" verification needs an "at least one X" half. (Today the apk and rpm probes in `os_packages.py` still use `curl -fsI`;
-Gitea's Alpine and RPM registries answer HEAD, but the first lesson says a GET would be safer.)
+make; every "only X" verification needs an "at least one X" half. The apk and rpm probes in
+`os_packages.py` kept `curl -fsI` for a while, because Gitea's Alpine and RPM registries answer HEAD;
+they GET too now (`curl -fsS -o /dev/null`), since apk and dnf GET those files and a registry is free
+to route only what clients use ([design/changes/0008](../../design/changes/0008-verifications-and-report.md)).
 
 ## Exercises
 

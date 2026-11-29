@@ -202,7 +202,8 @@ for `cloud-final.service`, the last stage, and that formed a boot-order cycle (c
 [03](03-systemd.md), and [change 0004](../../design/changes/0004-seal-at-boot-and-ipv6.md)).
 
 Verify checks both halves: "gitea in /etc/hosts" (`getent hosts`, which asks the C library the way a
-program would) and "gitea name restored at boot" (`systemctl is-enabled outpost-hosts.service`).
+program would, and whose address must be Gitea's exactly) and "gitea name restored at boot"
+(`systemctl is-enabled outpost-hosts.service`).
 
 ### Merging `/etc/environment`
 

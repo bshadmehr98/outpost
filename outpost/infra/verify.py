@@ -49,7 +49,7 @@ def node_verifications(ctx: NodeContext) -> list[tuple[str, str]]:
         rpm='out=$(dnf makecache -q 2>&1); rc=$?; echo "$out" | tail -3; test $rc -eq 0',
     )
     return [
-        ("gitea in /etc/hosts", f"getent hosts {g.name} | grep -q {g.ip}"),
+        ("gitea in /etc/hosts", resolves_to(g.name, g.ip)),
         ("gitea name restored at boot", "systemctl is-enabled outpost-hosts.service"),
         (
             "gitea reachable with trusted TLS",
@@ -60,7 +60,7 @@ def node_verifications(ctx: NodeContext) -> list[tuple[str, str]]:
             "pip points at gitea",
             f"grep -q {g.url} /etc/pip.conf && ! grep -rqs extra-index-url /etc/pip.conf /root/.pip /root/.config/pip",
         ),
-        ("npm points at gitea", f"grep -q {g.url} /etc/npmrc"),
+        ("npm points at gitea", npm_registry_is_gitea_only(g)),
         ("package sources are gitea only", by_family(**gitea_only_sources_by_family(g))),
         ("node dns for containers running", "systemctl is-active outpost-dns"),
         ("package index updates offline", index_updates),
@@ -140,6 +140,47 @@ def output_contains(command: str, text: str) -> str:
     return f'grep -qF -- {shlex.quote(text)} <<<"$({command})"'
 
 
+def no_line_other_than(lines: str, allowed: str) -> str:
+    """A shell test that passes when every line the command `lines` prints contains the fixed text
+    `allowed`; it prints the first line that does not.
+
+    `lines` is a grep that may fail without meaning anything: exit 1 when nothing matches, 2 when one of
+    its files is missing (setup parks /etc/apt/sources.list). `|| true` keeps that out of the result:
+    under Host.run's `pipefail` it made `! grep ... | grep -v ...` pass whatever the second grep found.
+    """
+    return f"! {{ {lines} || true; }} | grep -vF -- {shlex.quote(allowed)}"
+
+
+def resolves_to(name: str, ip: str) -> str:
+    """A shell test that passes when `name` resolves to exactly `ip` (the first field of getent, not a
+    pattern match on the line: 10.0.0.1 is not 10.0.0.10)."""
+    found = f"{name} resolves to ${{addrs:-nothing}}, not {ip}: run outpost infra setup again"
+    return (
+        f"addrs=$(getent hosts {shlex.quote(name)} | awk '{{print $1}}'); "
+        f'if grep -qxF -- {shlex.quote(ip)} <<<"$addrs"; then echo {shlex.quote(f"{name} -> {ip}")}; '
+        f'else echo "{found}"; false; fi'
+    )
+
+
+NPM_CONFIG_FILES = ("/etc/npmrc", "/usr/local/etc/npmrc", "/root/.npmrc")  # global, under /usr/local, root's
+
+
+def npm_registry_is_gitea_only(g: GiteaEndpoint) -> str:
+    """A shell test that passes when both npmrc files Outpost writes name Gitea's registry, and no
+    registry line (scoped ones too) in any npmrc npm reads as root names anything else."""
+    ours = f"registry={g.npm_registry}"
+    has_ours = " && ".join(
+        f"{{ grep -qxF -- {shlex.quote(ours)} {path} || "
+        f"{{ echo {shlex.quote(f'{path} has no {ours}: run outpost infra setup again')}; false; }}; }}"
+        for path in NPM_CONFIG_FILES[:2]
+    )
+    registry_lines = f"grep -hsE '^[[:space:]]*(@[^:]+:)?registry[[:space:]]*=' {' '.join(NPM_CONFIG_FILES)}"
+    return (
+        f"{has_ours} && {no_line_other_than(registry_lines, '=' + g.npm_registry)} && "
+        f"echo {shlex.quote(f'npm registry: {g.npm_registry}')}"
+    )
+
+
 def gitea_only_sources_by_family(g: GiteaEndpoint) -> dict[str, str]:
     """For apt, apk and rpm: a command that passes when at least one source points at Gitea, and none
     points anywhere else.
@@ -155,12 +196,15 @@ def gitea_only_sources_by_family(g: GiteaEndpoint) -> dict[str, str]:
             f"else echo {shlex.quote(f'no {what} point at gitea: {fix}')}; false; fi; }}"
         )
 
+    gitea = g.url + "/"
     fix = "is this release uploaded to Gitea? `outpost fetch` and `outpost upload` it, then `outpost infra setup` again"
     apt_lines = "grep -rhsE '^(deb |URIs:)' /etc/apt/sources.list /etc/apt/sources.list.d/"
     return dict(
         apt=(
-            f"! grep -rhs '^deb ' /etc/apt/sources.list /etc/apt/sources.list.d/ | grep -v {g.url} && "
-            f"! grep -rhs '^URIs:' /etc/apt/sources.list.d/ | grep -v {g.url} && "
+            no_line_other_than("grep -rhs '^deb ' /etc/apt/sources.list /etc/apt/sources.list.d/", gitea)
+            + " && "
+            + no_line_other_than("grep -rhs '^URIs:' /etc/apt/sources.list.d/", gitea)
+            + " && "
             + gitea_count(
                 "apt sources",
                 f"{apt_lines} | grep -c {shlex.quote(g.apt_repo)}",
@@ -168,7 +212,8 @@ def gitea_only_sources_by_family(g: GiteaEndpoint) -> dict[str, str]:
             )
         ),
         apk=(
-            f"! grep -v '^#' {PATH_APK_REPOS} | grep -v '^$' | grep -v {g.url} && "
+            no_line_other_than(f"grep -vE '^(#|$)' {PATH_APK_REPOS}", gitea)
+            + " && "
             + gitea_count(
                 "apk repositories",
                 f"grep -v '^#' {PATH_APK_REPOS} | grep -c {shlex.quote(g.apk_repo)}",
@@ -176,7 +221,8 @@ def gitea_only_sources_by_family(g: GiteaEndpoint) -> dict[str, str]:
             )
         ),
         rpm=(
-            "! grep -lsE '^enabled *= *1' /etc/yum.repos.d/*.repo | grep -v outpost.repo && "
+            no_line_other_than("grep -lsE '^enabled *= *1' /etc/yum.repos.d/*.repo", "/outpost.repo")
+            + " && "
             + gitea_count(
                 "rpm repositories",
                 f"grep -csE '^baseurl *= *{g.rpm_repo}/' {PATH_RPM_REPO}",

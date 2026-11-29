@@ -302,8 +302,8 @@ Gitea must be set up first (its address and the CA are needed). For each node, `
 5. **reach**: `curl --cacert` Gitea's `/api/v1/version`, or stop with a clear error;
 6. **OS packages**, by family from `/etc/os-release` (`ID`, `ID_LIKE`; unknown is apt): fetch Gitea's
    key, move the stock sources aside, write a source for each distro or branch Gitea serves (the
-   node's own one is tried too). The apt probe is a GET of `dists/<suite>/Release`; the apk probe is a
-   HEAD of `APKINDEX.tar.gz`, the rpm probe a HEAD of `repodata/repomd.xml`;
+   node's own one is tried too). Each probe is a GET, the request the client will make: of
+   `dists/<suite>/Release` (apt), `APKINDEX.tar.gz` (apk), `repodata/repomd.xml` (rpm);
 7. **seal** (§8);
 8. **node DNS**: CoreDNS from Gitea, and its unit.
 
@@ -436,7 +436,7 @@ No state file holds a token, password or key.
 | `proxy.json` | `proxy setup`, `proxy verify` | `host`, `ip`, `port`, `name`, `url`, `on_gitea`, `allow`, `tinyproxy` (version), `family`, `distro`, `when`; `verify` `{result, checks, when}` |
 | `demo.json` | `demo push` | `commit`, `repo`, `actions_url`, `infras` (`{name: {type, node, ip, port, url, set_up}}`) |
 | `demo-status.json` | `demo status` | `repo`, `actions_url`, `runs` (`[{id, sha, status, conclusion, url, when, jobs}]`), `serving` (`{name: {..., health}}`) |
-| `hosts/<alias>.json` | every setup, verify and upgrade, `hosts --refresh` ([hosts/](../outpost/hosts/__init__.py)) | `alias`, `seen`, `reachable` (and `error`), the os-release fields (`id`, `id_like`, `version_id`, `codename`, `pretty`), `hostname`, `ip`, `arch`, `kernel`, `uptime`, `booted`, disk, memory, load, `cpus`, `egress`, `egress_boot`, `egress_last`, `installed` (gitea, docker, compose, buildx, k3s, coredns, runner, tinyproxy), `services`, `workloads`, `gitea_repos`, `gitea_packages_mb`, `proxy_log_tail` |
+| `hosts/<alias>.json` | every setup, verify and upgrade, `hosts --refresh` ([hosts/](../outpost/hosts/__init__.py)) | `alias`, `seen`, `reachable` (and `error`), the os-release fields (`id`, `id_like`, `version_id`, `codename`, `pretty`), `hostname`, `ip`, `arch`, `kernel`, `uptime`, `booted`, disk, memory, load, `cpus`, `egress`, `egress_boot`, `egress_last`, `installed` (gitea, docker, compose, buildx, k3s, coredns, runner, tinyproxy; docker is the daemon's version, empty when it does not answer), `docker_client` (the binary's), `services`, `workloads`, `gitea_repos`, `gitea_packages_mb`, `proxy_log_tail` |
 
 The dashboard and the report read these files; neither needs a server to show them.
 
@@ -496,6 +496,9 @@ and the type modules. Reference: [docs/architecture/nodes.md](../docs/architectu
 | `/usr/local/bin/docker*`, `/etc/systemd/system/docker.service`, `/usr/local/lib/docker/cli-plugins/docker-{compose,buildx}`, group `docker` | Docker's static binaries and the plugins, from Gitea; the daemon is restarted when the binaries were replaced or `daemon.json` or the unit changed, and only then | compose, swarm |
 | `/etc/rancher/k3s/registries.yaml`, `/var/lib/rancher/k3s/agent/images/k3s-airgap-images.tar.gz`, `/usr/local/bin/k3s`, the installer's `k3s.service` or `k3s-agent.service` | k3s from Gitea, installed with `INSTALL_K3S_SKIP_DOWNLOAD=true` and `--node-ip <the node's ip>` on the server and every agent; containerd trusts the CA for the Gitea name; no `docker.io` entry. `registries.yaml` is written on every setup and k3s restarted when it changed | k3s |
 | `/etc/rancher/k3s/outpost-install-exec` | the `INSTALL_K3S_EXEC` k3s was last installed with (mode 0600, never the token), written after the installer succeeds; the installer runs again when it differs | k3s |
+
+| `/usr/local/bin/docker*`, `/etc/systemd/system/docker.service`, `/usr/local/lib/docker/cli-plugins/docker-{compose,buildx}`, group `docker` | Docker's static binaries and the plugins, from Gitea; the daemon is restarted on a version change, and when it runs another version than the binaries | compose, swarm |
+| `/etc/rancher/k3s/registries.yaml`, `/var/lib/rancher/k3s/agent/images/k3s-airgap-images.tar.gz`, `/usr/local/bin/k3s`, the installer's `k3s.service` or `k3s-agent.service` | k3s from Gitea, installed with `INSTALL_K3S_SKIP_DOWNLOAD=true`; containerd trusts the CA for the Gitea name; no `docker.io` entry | k3s |
 | ConfigMap `default/outpost-proxy` | the proxy variables for pods (`envFrom`, optional) | k3s server, with a proxy (deleted without) |
 | `/usr/local/bin/gitea-runner`, `/etc/outpost/runner.yaml`, `/var/lib/outpost-runner/{.runner,work}`, `outpost-runner.service` | the Actions runner in host mode: capacity 1, no cache, labels `<infra>:host` (and `docker:host`) on its command line | first node of each infrastructure |
 | `/tmp/outpost-checks/<name>/` | a smoke check's folder, removed after the check | during `check` |
@@ -733,11 +736,18 @@ Tests: `tests/test_infra.py::test_a_reason_with_quotes_reaches_the_egress_log_as
 `tests/integration/test_full_flow.py::test_6_egress_toggle`.
 
 **G-9. Verifications prove both halves, and their names are stable.** Each "only X" verification
-also needs at least one X (`package sources are gitea only` fails on an empty source list); a
-shell pipeline's status is the tool's own (`package index updates offline`); no version
-verification pipes a tool's output into `grep -q` (`output_contains` reads it whole); the commands pick apt, apk or dnf on the node; the `CHECK|name|OK|detail` lines and
-the names are read by the tests, the report and the dashboard.
+also needs at least one X (`package sources are gitea only` fails on an empty source list,
+`npm points at gitea` needs Gitea's registry in both npmrc files and no other registry line); a
+"none other" half cannot pass because its listing command failed (`no_line_other_than`, under
+`pipefail` as on the server); a shell pipeline's status is the tool's own (`package index updates
+offline`); text is compared exactly, not as a pattern (`gitea in /etc/hosts` wants the address
+field to equal Gitea's IP); no version verification pipes a tool's output into `grep -q`
+(`output_contains` reads it whole); Docker's version is the daemon's; every type that gets the
+compose and buildx plugins verifies both; the commands pick apt, apk or dnf on the node; the
+`CHECK|name|OK|detail` lines and the names are read by the tests, the report and the dashboard.
 Tests: `tests/test_infra.py::test_sources_check_fails_without_a_gitea_source`,
+`test_npm_check_needs_gitea_and_nothing_else`, `test_gitea_in_etc_hosts_needs_the_exact_address`,
+`test_swarm_verifies_the_plugins_it_installs_like_compose`,
 `test_index_update_check_takes_the_tools_exit_status`, `test_no_verification_pipes_into_grep_q`,
 `test_a_version_verification_survives_a_tool_that_writes_after_the_match`,
 `test_verify_checks_pick_the_command_by_family_on_the_node`, `test_verify_script_and_parse`.
@@ -900,6 +910,16 @@ Tests: `tests/test_ssh.py::test_write_never_creates_the_file_more_open_than_600`
 infrastructure, and the egress proxy host when `proxy setup` has run.
 Tests: `tests/test_day_two.py::test_rotate_sets_up_a_proxy_on_its_own_host_again`,
 `test_rotate_without_a_proxy_has_three_steps`.
+
+**G-31. The report says "Sealed and verified" only when nothing is known to be wrong.** Every
+server in `servers.yml` answered when last inspected and is sealed, none runs another version than
+the pinned one (Docker's is the daemon's; a daemon that does not answer is drift), every
+verification passed, the demo reports no internet, and one infrastructure was verified. A server
+no longer in `servers.yml` does not count. `outpost report` exits 0 whatever the verdict.
+Tests: `tests/test_day_two.py::test_report_says_what_is_proven`,
+`test_report_is_not_proven_with_an_unreachable_server_or_drift`,
+`test_facts_read_dockers_daemon_and_a_silent_daemon_is_drift`. Setup restarts a daemon behind its
+binaries: `test_docker_install_restarts_a_daemon_that_runs_other_binaries`.
 
 ## 10. Pinned versions and supported platforms
 

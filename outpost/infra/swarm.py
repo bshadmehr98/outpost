@@ -36,6 +36,8 @@ def verifications(ctx: NodeContext) -> list[tuple[str, str]]:
             output_contains("docker info --format '{{.ServerVersion}}'", versions.DOCKER),
         ),
         (f"compose at pinned version {versions.COMPOSE}", output_contains("docker compose version", versions.COMPOSE)),
+        ("compose plugin", "docker compose version"),
+        ("buildx plugin", "docker buildx version"),
         ("swarm active", "test \"$(docker info --format '{{.Swarm.LocalNodeState}}')\" = active"),
         ("docker trusts and reaches gitea registry", node.registry_verification(ctx)),
         ("container egress hooked", "iptables -C DOCKER-USER -j OUTPOST"),

@@ -172,6 +172,8 @@ def test_prepare_node_on_alpine_configures_apk_and_parks_the_stock_repositories(
         "alpine/v3.19/main/x86_64/APKINDEX.tar.gz" in step and "alpine/v3.20/main/x86_64/APKINDEX.tar.gz" in step
     )  # uploaded branch + the host's own
     assert "echo https://gitea.internal/api/packages/pkgs/alpine/v3.20/main" in step
+    probe = next(line for line in step.splitlines() if "APKINDEX.tar.gz" in line)
+    assert " -fsI " not in probe and "-fsS -o /dev/null" in probe  # GET, the request apk makes
     assert "sources.disabled" not in joined and "yum.repos.d" not in joined and "dists/bookworm/Release" not in joined
     assert (
         "update-ca-certificates" in joined
@@ -211,6 +213,8 @@ def test_prepare_node_on_rocky_configures_dnf_and_parks_the_stock_repo_files():
     assert (
         "rpm/fedora40/repodata/repomd.xml" in step and "rpm/rocky9/repodata/repomd.xml" in step
     )  # uploaded distro + the host's own
+    probe = next(line for line in step.splitlines() if "repomd.xml" in line)
+    assert " -fsI " not in probe and "-fsS -o /dev/null" in probe  # GET, the request dnf makes
     assert (
         "baseurl=https://gitea.internal/api/packages/pkgs/rpm/rocky9" in step
         and "> /etc/yum.repos.d/outpost.repo" in step
@@ -229,8 +233,8 @@ def test_verify_checks_pick_the_command_by_family_on_the_node():
             and "*rhel*|*fedora*|*centos*" in cmd
             and cmd.endswith("esac")
         )
-    assert "grep -v '^#' /etc/apk/repositories" in sources and "grep -v https://gitea.internal" in sources
-    assert "grep -lsE '^enabled *= *1' /etc/yum.repos.d/*.repo | grep -v outpost.repo" in sources
+    assert "grep -vE '^(#|$)' /etc/apk/repositories" in sources and "grep -vF -- https://gitea.internal/" in sources
+    assert "grep -lsE '^enabled *= *1' /etc/yum.repos.d/*.repo || true; } | grep -vF -- /outpost.repo" in sources
     assert "grep -rhs '^deb ' /etc/apt/sources.list" in sources
     assert "apk update" in index and "dnf makecache" in index and "apt-get update -qq" in index
     script = verify.verification_script(verify.node_verifications(CTX))
@@ -301,10 +305,13 @@ def test_compose_setup_configures_node_then_installs_docker_from_gitea():
 
 def test_compose_setup_skips_installed_docker():
     host = FakeHost(
-        responses=[(r"api/v1/version", "ok"), (r"docker --version", f"Docker version {versions.DOCKER}, build x")]
+        responses=[
+            (r"api/v1/version", "ok"),
+            (r"docker --version", f"client=Docker version {versions.DOCKER}, build x\ndaemon={versions.DOCKER}"),
+        ]
     )
     compose.setup(CTX, [host])
-    assert not host.ran("docker.tgz")
+    assert not host.ran("docker.tgz")  # a restart may follow: its config files are new on this fake host
 
 
 def test_docker_restarts_only_when_its_config_changed():
@@ -312,7 +319,10 @@ def test_docker_restarts_only_when_its_config_changed():
     with nothing changed must not (it would restart every container)."""
     host = FakeHost(
         "dev-1",
-        responses=[(r"api/v1/version", "ok"), (r"docker --version", f"Docker version {versions.DOCKER}, build x")],
+        responses=[
+            (r"api/v1/version", "ok"),
+            (r"docker --version", f"client=Docker version {versions.DOCKER}, build x\ndaemon={versions.DOCKER}"),
+        ],
     )
     compose.setup(CTX, [host], log=lambda *_: None)
     assert json.loads(host.files[client_config.PATH_DOCKER_DAEMON_CONFIG]) == {"dns": ["10.0.0.11"]}
@@ -360,6 +370,13 @@ def test_swarm_init_and_join():
     )
     swarm.setup(CTX, [again])
     assert not again.ran("swarm init")
+
+
+def test_swarm_verifies_the_plugins_it_installs_like_compose():
+    """Swarm nodes get the compose and buildx plugins (install_docker), but only compose verified them."""
+    plugins = {"compose plugin": "docker compose version", "buildx plugin": "docker buildx version"}
+    for runtime in (compose, swarm):
+        assert plugins.items() <= dict(runtime.verifications(CTX)).items(), runtime.__name__
 
 
 def test_k3s_server_and_agent():
@@ -475,7 +492,6 @@ def test_config_image_puts_the_ca_where_openssl_looks_it_up(ca_pem):
 
 def run_sources_check(tmp_path, family: str, files: dict[str, str]):
     """Run one family's sources check against a fake root: every /etc/ path is moved under tmp_path."""
-    import subprocess
 
     for path, content in files.items():
         target = tmp_path / path.lstrip("/")
@@ -484,7 +500,14 @@ def run_sources_check(tmp_path, family: str, files: dict[str, str]):
     for d in ("etc/apt/sources.list.d", "etc/yum.repos.d", "etc/apk"):
         (tmp_path / d).mkdir(parents=True, exist_ok=True)
     cmd = verify.gitea_only_sources_by_family(G)[family].replace("/etc/", f"{tmp_path}/etc/")
-    out = subprocess.run(["bash", "-c", f"( {cmd} ) 2>&1"], capture_output=True, text=True)
+    return run_in_fake_root(tmp_path, cmd)
+
+
+def run_in_fake_root(tmp_path, cmd: str, prelude: str = ""):
+    """Run a verification command under `set -o pipefail`, as Host.run does. Returns (exit, last line)."""
+    import subprocess
+
+    out = subprocess.run(["bash", "-c", f"set -o pipefail\n{prelude}\n( {cmd} ) 2>&1"], capture_output=True, text=True)
     last = out.stdout.strip().splitlines()[-1] if out.stdout.strip() else ""
     return out.returncode, last.replace(str(tmp_path), "")
 
@@ -508,6 +531,22 @@ def test_sources_check_fails_without_a_gitea_source(tmp_path):
         },
     )
     assert rc != 0 and "archive.ubuntu.com" in detail  # a foreign line fails it even with a Gitea one next to it
+    rc, detail = run_sources_check(
+        tmp_path / "apt-foreign-parked",
+        "apt",
+        {
+            apt: client_config.apt_source_line(G, "noble") + "\n",
+            "/etc/apt/sources.list.d/other.list": "deb http://deb.debian.org/debian bookworm main\n",
+        },
+    )
+    # setup parks sources.list: grep's exit 2 for the missing file, under pipefail, made this pass
+    assert rc != 0 and "deb.debian.org" in detail
+    rc, _ = run_sources_check(
+        tmp_path / "apt-lookalike",
+        "apt",
+        {apt: "deb [signed-by=/etc/outpost/gitea-apt.asc] https://gitea.internal.example.com/x noble main\n"},
+    )
+    assert rc != 0  # the Gitea URL is a fixed string ending in /, not a pattern
 
     rc, detail = run_sources_check(tmp_path / "apk-empty", "apk", {client_config.PATH_APK_REPOS: "# nothing\n"})
     assert rc != 0 and detail.startswith("no apk repositories point at gitea: /etc/apk/repositories is empty")
@@ -525,6 +564,51 @@ def test_sources_check_fails_without_a_gitea_source(tmp_path):
     two = client_config.rpm_repo_section(G, "rocky9") + "\n" + client_config.rpm_repo_section(G, "fedora40")
     rc, detail = run_sources_check(tmp_path / "rpm-ok", "rpm", {client_config.PATH_RPM_REPO: two})
     assert rc == 0 and detail == "rpm repositories from gitea: 2"
+
+
+def test_gitea_in_etc_hosts_needs_the_exact_address(tmp_path):
+    """`getent hosts NAME | grep -q IP` passed for 10.0.0.1 when the name resolved to 10.0.0.10."""
+    ctx = NodeContext(gitea=GiteaEndpoint("gitea.internal", "10.0.0.1", "pkgs"), ca_pem="CA", arch="amd64")
+    cmd = dict(verify.node_verifications(ctx))["gitea in /etc/hosts"]
+    rc, detail = run_in_fake_root(tmp_path, cmd, "getent() { echo '10.0.0.10      gitea.internal'; }")
+    assert rc != 0 and "10.0.0.10" in detail and "outpost infra setup" in detail
+    rc, _ = run_in_fake_root(tmp_path, cmd, "getent() { echo '10x0x0x1      gitea.internal'; }")
+    assert rc != 0  # dots are not wildcards
+    rc, _ = run_in_fake_root(tmp_path, cmd, "getent() { return 2; }")
+    assert rc != 0
+    rc, detail = run_in_fake_root(tmp_path, cmd, "getent() { echo '10.0.0.1      gitea.internal'; }")
+    assert rc == 0 and detail == "gitea.internal -> 10.0.0.1"
+
+
+def test_npm_check_needs_gitea_and_nothing_else(tmp_path):
+    """It only looked for the Gitea URL in /etc/npmrc: a second registry anywhere npm reads passed."""
+    ours = client_config.client_files(G, "CA", None, [])["/etc/npmrc"]
+    cmd = dict(verify.node_verifications(CTX))["npm points at gitea"]
+
+    def run(name: str, files: dict[str, str]):
+        root = tmp_path / name
+        root.mkdir()
+        for path, content in files.items():
+            (root / path.lstrip("/")).parent.mkdir(parents=True, exist_ok=True)
+            (root / path.lstrip("/")).write_text(content)
+        moved = cmd
+        for path in ("/usr/local/etc/npmrc", "/etc/npmrc", "/root/.npmrc"):
+            moved = moved.replace(f" {path}", f" {root}{path}")
+        return run_in_fake_root(root, moved)
+
+    both = {"/etc/npmrc": ours, "/usr/local/etc/npmrc": ours}
+    assert run("ok", both) == (0, "npm registry: https://gitea.internal/api/packages/pkgs/npm/")
+    rc, detail = run("missing", {"/usr/local/etc/npmrc": ours})
+    assert rc != 0 and "/etc/npmrc" in detail and "outpost infra setup" in detail
+    for n, (path, line) in enumerate(
+        (
+            ("/etc/npmrc", "registry=https://registry.npmjs.org/"),
+            ("/usr/local/etc/npmrc", "@acme:registry=https://npm.acme.example/"),
+            ("/root/.npmrc", "registry = https://registry.npmjs.org/"),
+        )
+    ):
+        rc, detail = run(f"foreign-{n}", {**both, path: both.get(path, "") + line + "\n"})
+        assert rc != 0 and line in detail, (path, detail)
 
 
 def test_index_update_check_takes_the_tools_exit_status(tmp_path):

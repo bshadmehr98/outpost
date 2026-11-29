@@ -2,6 +2,9 @@
 
 The script prints one `key=value` line per fact. Every os-release variable is read with `${X:-}`:
 Host.run turns on `set -u`, and os-release may leave out any of them (PRETTY_NAME, ID_LIKE, ...).
+
+Docker's version is the daemon's (`docker info`), not the client's: binaries replaced without a
+restart leave the old daemon running. `docker_client` is the binary's, for when the daemon is silent.
 """
 
 import base64
@@ -23,7 +26,8 @@ echo "egress=$(test -x /usr/local/sbin/outpost-egress && /usr/local/sbin/outpost
 echo "egress_boot=$(systemctl is-enabled outpost-egress 2>/dev/null || echo no)"
 echo "egress_last=$(tail -n 1 /var/log/outpost-egress.log 2>/dev/null)"
 echo "gitea=$(/usr/local/bin/gitea --version 2>/dev/null | awk '{print $3}')"
-echo "docker=$(docker --version 2>/dev/null | sed -E 's/.*version ([^,]+),.*/\1/')"
+echo "docker=$(v=$(docker info --format '{{.ServerVersion}}' 2>/dev/null) && echo "$v")"
+echo "docker_client=$(docker --version 2>/dev/null | sed -E 's/.*version ([^,]+),.*/\1/')"
 echo "compose=$(docker compose version --short 2>/dev/null)"
 echo "buildx=$(docker buildx version 2>/dev/null | awk '{print $2}' | sed 's/^v//')"
 echo "k3s=$(k3s --version 2>/dev/null | head -1 | awk '{print $3}')"

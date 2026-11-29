@@ -329,11 +329,13 @@ It first calls `host.facts()` and `versions.check_server_arch`, then:
    `curl --cacert ... -fsSL <url> -o <file>` every node download uses), unpacks it into
    `/usr/local/bin`, writes `outpost-dns.service` and starts it.
 
-**Docker.** `install_docker` in [`node/docker.py`](../../outpost/infra/node/docker.py) compares
-`docker --version` with `versions.DOCKER`. When it differs, one script downloads
-`docker-<version>.tgz` from Gitea and unpacks it into `/usr/local/bin`. Then `daemon.json` (the
-node's IP as DNS) and `docker.service` are written, and Docker is restarted when the binaries were
-replaced or either file changed; `host.write` says whether it did. A second script installs the Compose and buildx plugins into
+**Docker.** `install_docker` in [`node/docker.py`](../../outpost/infra/node/docker.py) reads the
+client's version (`docker --version`) and the daemon's (`docker info`) and compares them with
+`versions.DOCKER`. When the client differs, one script downloads `docker-<version>.tgz` from Gitea
+and unpacks it into `/usr/local/bin`. Then `daemon.json` (the node's IP as DNS) and `docker.service`
+are written, and Docker is restarted when the binaries were replaced, the daemon runs another version
+(binaries replaced without a restart, or a stopped daemon), or either file changed; `host.write` says
+whether it did. A second script installs the Compose and buildx plugins into
 `/usr/local/lib/docker/cli-plugins/` (each unless it is at its pinned version) and waits until
 `docker info` answers. Every download already runs sealed, so a successful setup proves the box held
 what the node needed.

@@ -181,6 +181,14 @@ proxy). The dashboard serves the same page at
 `outpost hosts --refresh` first if you want the evidence fresh; the page says when each piece
 was recorded.
 
+The first line is the verdict. *Sealed and verified* means every server in `servers.yml` answered
+when last asked and reports its internet switched off, none runs another version than the pinned
+one, every verification passed, the demo reports no internet, and at least one infrastructure was
+verified. Anything else is *Not fully proven*, with the reasons: a server that was unreachable, or
+drift (`docker 29.0.0 (pinned 29.9.2)`, or `docker daemon not answering`), included. Docker's
+version is the daemon's. `outpost report` exits 0 either way: it writes a document; use
+`outpost infra verify` (exit 1 on a failed verification) as a gate.
+
 ## A routine
 
 | when | do |

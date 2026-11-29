@@ -20,10 +20,14 @@ def pinned_versions() -> dict[str, str]:
 def version_drift(facts: dict) -> list[str]:
     """Installed pieces whose version differs from the pinned one, as 'docker 29.9.1 (pinned 29.9.2)'.
 
-    k3s counts as the same when only the +k3sN suffix differs.
+    k3s counts as the same when only the +k3sN suffix differs. Docker's version is the daemon's; Docker
+    binaries whose daemon does not answer are drift too ('docker daemon not answering (client 29.9.2)').
     """
     pinned = pinned_versions()
     drift = []
+    installed_docker = (facts.get("installed") or {}).get("docker")
+    if facts.get("docker_client") and not installed_docker:
+        drift.append(f"docker daemon not answering (client {facts['docker_client']})")
     for name, installed in (facts.get("installed") or {}).items():
         wanted = pinned.get(name)
         if wanted and installed and not _same_version(name, installed, wanted):

@@ -304,11 +304,26 @@ Before=docker.service k3s.service k3s-agent.service
 every program will see it, not by reading the file:
 
 ```python
-        ("gitea in /etc/hosts", f"getent hosts {g.name} | grep -q {g.ip}"),
+        ("gitea in /etc/hosts", resolves_to(g.name, g.ip)),
         ("gitea name restored at boot", "systemctl is-enabled outpost-hosts.service"),
 ```
 
 and that CoreDNS runs: `("node dns for containers running", "systemctl is-active outpost-dns")`.
+`resolves_to` compares the address exactly:
+
+```python
+    return (
+        f"addrs=$(getent hosts {shlex.quote(name)} | awk '{{print $1}}'); "
+        f'if grep -qxF -- {shlex.quote(ip)} <<<"$addrs"; then echo {shlex.quote(f"{name} -> {ip}")}; '
+        f'else echo "{found}"; false; fi'
+    )
+```
+
+`awk '{print $1}'` keeps the address field; `grep -x` wants the whole line, `-F` a fixed string. The
+first version was `getent hosts NAME | grep -q IP`: a regular expression on the whole line, so
+`10.0.0.1` matched `10.0.0.10 gitea.lab` (and each `.` matched any character). After Gitea moved from
+`.10` to `.1`, a node still sending everything to the old address passed
+([design/changes/0008](../../design/changes/0008-verifications-and-report.md)).
 
 ## Try it
 

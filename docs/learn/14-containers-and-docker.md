@@ -399,7 +399,8 @@ only; further down the file says `ARG GITEA` again to use the value inside the s
 and `compose at pinned version`, `compose plugin`, `buildx plugin`, `docker trusts and reaches gitea
 registry` (`registry_verification`: the CA is in `certs.d` and `https://<gitea>/v2/` answers 200 or
 401) and `container egress hooked` (`iptables -C DOCKER-USER -j OUTPOST`). The version check asks the daemon,
-not the client.
+not the client. [`swarm.py`](../../outpost/infra/swarm.py) has the same lines (its nodes get both
+plugins too) and `swarm active`.
 
 ### The lab: containers that pretend to be machines
 
@@ -489,7 +490,14 @@ pinned Docker replaced the binaries on disk while the old daemon kept running. `
 because it checked `docker --version`, which is the client. The fix is the explicit
 `systemctl restart docker` in `RESTART_DOCKER`, and a verification that asks the daemon
 (`docker info --format '{{.ServerVersion}}'`). Lesson: verify the server side of everything, not the
-client.
+client. The same mistake stayed in two more places, the host facts and `install_docker`'s "already
+installed", until [design/changes/0008](../../design/changes/0008-verifications-and-report.md): now
+both ask the daemon, and binaries ahead of their daemon get a restart.
+
+**Swarm forgot its plugins.** Swarm nodes get the compose and buildx plugins from the same
+`install_docker` as compose nodes, but only `compose.verifications()` checked them, so a swarm node
+without buildx was found only when a build job failed. Two verifications installed by one function
+belong in every type that calls it.
 
 **/etc/hosts is not yours.** The reboot test restarts a lab container, so systemd starts from scratch.
 It came back sealed, with CoreDNS, Docker and k3s up, and the node unable to resolve the Gitea name:
@@ -524,9 +532,11 @@ possible to run the whole flow, over ssh, in CI and on a laptop. It also found r
 2. Change `docker_client_config()` so that it also refuses to edit a file whose `proxies` is not a
    JSON object, instead of replacing it. Add a case to
    `test_docker_client_config_is_merged_and_only_ours_is_removed` in `tests/test_proxy.py`.
-3. `swarm.verifications()` has no `buildx plugin` line, while `compose.verifications()` has one. The
-   swarm nodes get buildx too. Add the line, and assert it in a new test in `tests/test_infra.py`
-   (check that `"buildx plugin"` is among the names of `swarm.verifications(CTX)`).
+3. `swarm.verifications()` and `compose.verifications()` now repeat six lines
+   (`test_swarm_verifies_the_plugins_it_installs_like_compose` in `tests/test_infra.py` was added when
+   swarm lacked two of them). Would a `docker_verifications(ctx)` in `infra/node/docker.py`, used by
+   both, be simpler or just another layer? Decide with `keep-it-simple` in mind, and if you make it,
+   keep every name the same.
 4. `install_docker` restarts the daemon only when its binaries, `daemon.json` or its unit changed
    (`test_docker_restarts_only_when_its_config_changed` in `tests/test_infra.py`). On `lab-node-1`,
    start a container with `docker run -d --name keep ...`, run `outpost infra setup` again and check

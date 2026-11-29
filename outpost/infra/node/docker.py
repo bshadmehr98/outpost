@@ -52,22 +52,37 @@ WAIT_FOR_DOCKER = (
 )
 
 
+# the client's version line, and the version the daemon runs (empty when it does not answer)
+DOCKER_VERSIONS = (
+    'echo "client=$(docker --version 2>/dev/null || true)"\n'
+    'echo "daemon=$(v=$(docker info --format \'{{.ServerVersion}}\' 2>/dev/null) && echo "$v")"'
+)
+
+
 def install_docker(host: Host, ctx: NodeContext, node_ip: str, log=print) -> None:
     """Install Docker at the pinned version (replacing another version), write its config, restart it
-    when any of that changed, then install the plugins and wait until the daemon answers.
+    when any of that changed or the daemon runs another version, then install the plugins and wait until
+    the daemon answers.
+
+    The binaries decide whether to install, the daemon whether to restart: binaries replaced without a
+    restart leave the old daemon running, and `docker --version` (the client) looks right.
 
     Args:
         node_ip: the node's address, where its DNS server answers; daemon.json hands it to containers.
     """
-    installed = host.run("docker --version 2>/dev/null || true", raise_on_failure=True).stdout
-    binaries_replaced = versions.DOCKER not in installed
+    client, daemon = _docker_versions(host)
+    binaries_replaced = versions.DOCKER not in client
     if binaries_replaced:
-        _install_docker_binaries(host, ctx, installed.strip(), log)
+        _install_docker_binaries(host, ctx, client, log)
+    elif daemon != versions.DOCKER:
+        log(
+            f"  [{host.alias}] docker {versions.DOCKER} installed, the daemon runs {daemon or 'nothing'}; restarting it"
+        )
     else:
         log(f"  [{host.alias}] docker {versions.DOCKER} already installed")
     config_changed = host.write(PATH_DOCKER_DAEMON_CONFIG, client_config.docker_daemon_config(node_ip))
     unit_changed = host.write(DOCKER_UNIT_PATH, DOCKER_UNIT)
-    if binaries_replaced or config_changed or unit_changed:
+    if binaries_replaced or daemon != versions.DOCKER or config_changed or unit_changed:
         host.run(RESTART_DOCKER, raise_on_failure=True)
     host.run(_install_plugins_and_wait(ctx), raise_on_failure=True)
     log(f"  [{host.alias}] docker ready, compose {versions.COMPOSE}, buildx {versions.BUILDX}")
@@ -90,6 +105,13 @@ def _install_docker_binaries(host: Host, ctx: NodeContext, replacing: str, log) 
         log(f"  [{host.alias}] replacing {replacing}; running containers restart with the daemon")
     url = ctx.gitea.generic("docker", versions.DOCKER, f"docker-{versions.DOCKER}.tgz")
     host.run(f"{download_from_gitea(url, '/tmp/docker.tgz')}\n{UNPACK_DOCKER}", raise_on_failure=True)
+
+
+def _docker_versions(host: Host) -> tuple[str, str]:
+    """(the client's `docker --version` line, the daemon's version); each empty when there is none."""
+    lines = host.run(DOCKER_VERSIONS, raise_on_failure=True).stdout.splitlines()
+    found = dict(line.split("=", 1) for line in lines if "=" in line)
+    return found.get("client", "").strip(), found.get("daemon", "").strip()
 
 
 def _install_plugins_and_wait(ctx: NodeContext) -> str:
