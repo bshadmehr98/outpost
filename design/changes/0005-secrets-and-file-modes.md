@@ -121,6 +121,23 @@ keeps them). It costs one more ssh call per `put`. The shell for the folder is
 `commands.make_private_folder_for_ssh_user`, and `${SUDO_USER:-root}` is `outpost.ssh.SSH_USER`, so
 backups use the same words.
 
+## 6. Credentials follow a redirect to another host
+
+Found by the integration suite on this branch, not in the first list. `Http._build_request` put the
+`Authorization` header among the ordinary headers, and urllib copies ordinary headers onto a redirect.
+Docker Hub answers a blob GET with a 307 to its storage; with the registry token carried along, S3
+answered `400 InvalidArgument: Only one auth mechanism allowed`, so `outpost fetch` failed for every
+image whenever Docker Hub chose that storage, and the token was sent to a host it was not for.
+
+Options: leave it (fetch fails at random, and the token travels); drop the token in a custom
+redirect handler; send `Authorization` as an *unredirected* header, which urllib keeps for the first
+request only. **Decision:** the unredirected header, one line in `_build_request`. The Basic auth of
+the Gitea client is unredirected too; Gitea's API does not redirect, and if it did, the credentials
+should not follow anyway.
+
+Test: `tests/test_http.py::test_the_token_is_not_sent_on_to_where_a_redirect_points` (a GET and a
+download through a real 307 to a second server, which must see no `Authorization`).
+
 ## Consequences
 
 - On the Gitea server, `/var/tmp/outpost-backups` is `<ssh user> 0700` after the next backup or
