@@ -65,9 +65,9 @@ hung scp waits forever.
 
 **Decision: 3.** No caller needs to tell a timeout from a broken connection; both mean "the command
 did not finish, and we do not know how far it got". The message names the server, the command's
-label and the timeout: `[dev-1] `infra verify` did not finish within 600s; the server may be
-overloaded or the connection hung. Run it again, or log in and look.` (the label is the script's
-first line, see 3). `except SshError` callers (`hosts`, the dashboard's reach check) now see it, and
+label and the timeout, such as ``[dev-1] `systemctl restart gitea` did not finish within 600s; the
+server may be overloaded or the connection hung. Run it again, or log in and look.`` (the label is
+the script's first line, see 3). `except SshError` callers (`hosts`, the dashboard's reach check) now see it, and
 `main()` prints it as one line, exit 1.
 
 scp gets a timeout too, raised as `CommandFailed` like every scp failure (scp cannot tell its
