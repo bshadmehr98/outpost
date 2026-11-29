@@ -8,10 +8,12 @@ def verdict(data: dict) -> dict:
 
     Returns:
         {"ok", "sealed", "open", "unreachable", "verified", "problems", "leaks", "drift", "servers"}.
-        ok is True when no reachable server is open, every verification passed, no deployment
-        reports internet access, and at least one infrastructure was verified.
+        ok is True when every server answered when last inspected and none is open, none runs
+        another version than the pinned one, every verification passed, no deployment reports
+        internet access, and at least one infrastructure was verified: sealed and verified, and
+        nothing known to be wrong.
     """
-    hosts = data["hosts"]
+    hosts = _servers_in_config(data)
     reachable = {alias: facts for alias, facts in hosts.items() if facts.get("reachable")}
     sealed = [alias for alias, facts in reachable.items() if _is_sealed(facts)]
     open_ = [alias for alias, facts in reachable.items() if not _is_sealed(facts)]
@@ -22,17 +24,26 @@ def verdict(data: dict) -> dict:
     if _egress_proxy_has_problems(data.get("proxy") or {}):
         problems.append("egress proxy")
     leaks = [name for name, serving in data["serving"].items() if _reports_internet(serving)]
+    unreachable = [alias for alias, facts in hosts.items() if not facts.get("reachable")]
+    drift = {alias: version_drift(facts) for alias, facts in hosts.items() if version_drift(facts)}
     return {
-        "ok": not open_ and not problems and not leaks and bool(verified),
+        "ok": not open_ and not unreachable and not drift and not problems and not leaks and bool(verified),
         "sealed": sealed,
         "open": open_,
-        "unreachable": [alias for alias, facts in hosts.items() if not facts.get("reachable")],
+        "unreachable": unreachable,
         "verified": verified,
         "problems": problems,
         "leaks": leaks,
-        "drift": {alias: version_drift(facts) for alias, facts in hosts.items() if version_drift(facts)},
+        "drift": drift,
         "servers": len(data["roles"]),
     }
+
+
+def _servers_in_config(data: dict) -> dict:
+    """The cached facts of the servers servers.yml names (all of them when it does not load): a server
+    taken out of servers.yml keeps its file in state/hosts/, and must not keep the verdict from ok."""
+    roles = data["roles"]
+    return {alias: facts for alias, facts in data["hosts"].items() if not roles or alias in roles}
 
 
 def _is_sealed(facts: dict) -> bool:

@@ -100,7 +100,10 @@ is sealed, and the report's first line says it is.
 
 **Decision.** Option 3. `ok` means "sealed and verified, and nothing is known to be wrong". The keys
 of the verdict stay the same (`unreachable` and `drift` were already there), so the dashboard reads
-it as before; "Not fully proven" now names the drift too. `outpost report` keeps exiting 0: the
+it as before; "Not fully proven" now names the drift too. The verdict counts only the servers
+`servers.yml` names (all cached ones when it does not load): `state/hosts/` keeps the file of a
+server taken out of `servers.yml`, and its last "unreachable" must not hold the verdict down
+forever. `outpost report` keeps exiting 0: the
 report is a document, and it is written whatever it says (current.md §4.2 says so already); a script
 that wants a gate has `outpost infra verify`, which exits 1 on a failed verification.
 
