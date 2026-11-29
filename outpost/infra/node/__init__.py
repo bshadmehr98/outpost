@@ -1,7 +1,7 @@
 """The steps every node goes through, whatever runs on it afterwards.
 
     facts = prepare_node(host, ctx, log=print)     # steps 1 to 6 below
-    install_docker(host, ctx, log=print)           # compose and swarm nodes only
+    install_docker(host, ctx, facts["ip"])         # compose and swarm nodes only
 
   1. know the Gitea server by name              /etc/hosts, kept at every boot          names.py
   2. point pip, npm, apt and Docker at Gitea    the client files (client_config)        trust.py
@@ -76,7 +76,7 @@ def prepare_node(host: Host, ctx: NodeContext, log=print) -> dict:
     """Steps 1 to 6: names, client files, trust, Gitea reachable, OS packages, seal, node DNS.
 
     Returns:
-        The node's facts (host.facts()).
+        The node's facts (host.facts()), with "ip" always set.
 
     Raises:
         RuntimeError: the node is of another CPU type, or cannot reach Gitea.
@@ -88,9 +88,10 @@ def prepare_node(host: Host, ctx: NodeContext, log=print) -> dict:
         f"  [{host.alias}] {facts.get('id', '?')} {facts.get('codename', '')} {facts.get('arch', '')} ip={facts.get('ip', '?')}"
     )
     versions.check_server_arch(host.alias, facts, ctx.arch)
+    facts["ip"] = facts.get("ip") or host.ip()
 
     write_hosts_entries(host, ctx)
-    write_client_files(host, ctx, node_ip=facts.get("ip") or host.ip())
+    write_client_files(host, ctx, node_ip=facts["ip"])
     merge_proxy_settings(host, ctx, log)
     trust_ca(host)
     check_reaches_gitea(host, ctx, log)

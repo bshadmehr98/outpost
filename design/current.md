@@ -282,8 +282,11 @@ them. Runners belong to the organisation, which is why the API token needs no ad
    file it has; that counts as "already there". An image counts as uploaded only when Gitea got a new
    blob or the tag moved, and no manifest is sent when the tag already names it.
 6. **Config image**: built on the laptop from the client files (§7.4) for the apt suites, Alpine
-   branches and RPM groups in the box, with each registry's key only when Gitea holds that kind;
-   pushed as `<gitea name>/<org>/config:latest`.
+   branches and RPM groups Gitea serves: the candidates are those `state/upload.json` recorded and
+   those in the box, and each stays only when Gitea answers its probe (`dists/<suite>/Release`,
+   `<branch>/main/<arch>/APKINDEX.tar.gz`, `repodata/repomd.xml`), so a smaller box keeps what is
+   there. Each registry's key only when Gitea holds that kind; pushed as
+   `<gitea name>/<org>/config:latest`.
 7. Write `state/upload.json`.
 
 ### 4.5 `infra setup`, step by step
@@ -294,7 +297,7 @@ Gitea must be set up first (its address and the CA are needed). For each node, `
 1. read the facts; refuse a node of another CPU type;
 2. **names**: the Gitea line (and the proxy's, when it runs on its own server) in `/etc/hosts`, and
    the boot unit that keeps them;
-3. **client files**: pip, npm, apt CA, Docker DNS and CA, CoreDNS config, profile, proxy settings;
+3. **client files**: pip, npm, apt CA, Docker's CA, CoreDNS config, profile, proxy settings;
 4. **trust**: the CA in the system trust store (`update-ca-certificates` or `update-ca-trust`);
 5. **reach**: `curl --cacert` Gitea's `/api/v1/version`, or stop with a clear error;
 6. **OS packages**, by family from `/etc/os-release` (`ID`, `ID_LIKE`; unknown is apt): fetch Gitea's
@@ -304,7 +307,8 @@ Gitea must be set up first (its address and the CA are needed). For each node, `
 7. **seal** (§8);
 8. **node DNS**: CoreDNS from Gitea, and its unit.
 
-Then the type's setup installs the runtime from Gitea (Docker and the plugins, or k3s), the runner
+Then the type's setup installs the runtime from Gitea (Docker, `daemon.json` and the plugins, or
+k3s with `registries.yaml`; each restarted only when what it reads at start changed, G-1), the runner
 is installed on the first node and registered once, `state/infra-<name>.json` is written, and every
 node is verified (§9, G-9).
 
@@ -425,7 +429,7 @@ No state file holds a token, password or key.
 | `fetch.json` | `fetch` ([fetch/__init__.py](../outpost/fetch/__init__.py)) | one key per kind fetched: `images` `{pulled, skipped, failed}`, `pypi` `{files, failed}`, `npm` and `files` `{downloaded, skipped, failed}`, `apt`/`apk`/`rpm` `{<distro>: file count}`, or `{error}` for a kind that failed whole; `manifest` `{files, bytes}` |
 | `gitea.json` | `gitea setup` (step 5), `gitea restore` | `name`, `ip`, `org`, `user`, `version`, `host`; after a restore also `restored_from`, `restored_at` |
 | `backup.json` | `gitea backup` | `file`, `bytes`, `sha256`, `when`, `gitea`, `host` |
-| `upload.json` | `upload` | `distros`, `apk_branches`, `rpm_distros` (what the config image was built for, and what nodes get sources for), `stats` (`{kind: {uploaded, exists}}` and `config_image`), `source` |
+| `upload.json` | `upload` | `distros`, `apk_branches`, `rpm_distros` (what Gitea serves, out of the last record and the box: what the config image was built for, and what nodes get sources for), `stats` (`{kind: {uploaded, exists}}` and `config_image`), `source` |
 | `infra-<name>.json` | `infra setup` | `type`, `nodes` (`{alias: facts}`), `manager` (swarm) or `server` (k3s), `runner` `{node, labels}` |
 | `verify-<name>.json` | `infra setup`, `infra verify` | `result` (`ok` or `problems`), `nodes` (`{alias: [{name, ok, detail}]}`) |
 | `check-<infra>.json` | `check` | `results`: `[{name, node, ok, steps: [{run, ok, output}]}]` (output: the last 2000 characters) |
@@ -439,7 +443,8 @@ The dashboard and the report read these files; neither needs a server to show th
 ## 7. What lands on each server
 
 Every file is written whole by `Host.write` (root-owned, mode 0644 unless said) or by a short
-script; nothing is a daemon of Outpost's own.
+script; nothing is a daemon of Outpost's own. `Host.write` leaves a file that already holds the
+same content alone (its mtime too) and returns whether it changed.
 
 ### 7.1 The Gitea server
 
@@ -476,7 +481,7 @@ and the type modules. Reference: [docs/architecture/nodes.md](../docs/architectu
 | `/etc/pip.conf` | `index-url` and `cert` (exactly three lines) | always |
 | `/etc/npmrc`, `/usr/local/etc/npmrc` | `registry` and `cafile` | always |
 | `/etc/apt/apt.conf.d/99outpost` | `Acquire::https::CaInfo` | always |
-| `/etc/docker/daemon.json` | `{"dns": [<node ip>]}`; no `registry-mirrors` | always |
+| `/etc/docker/daemon.json` | `{"dns": [<node ip>]}`; no `registry-mirrors`; written by the Docker step | compose, swarm |
 | `/etc/docker/certs.d/<gitea name>/ca.crt` | the CA for Docker's registry client | always |
 | `/etc/outpost/Corefile`, `/etc/outpost/resolv.conf` | CoreDNS's config (bind the node's IP, answer from `/etc/hosts`, forward the rest); `nameserver <node ip>` for k3s | always |
 | `/etc/profile.d/outpost.sh` | `PIP_INDEX_URL`, `PIP_CERT`, `NPM_CONFIG_REGISTRY`, `NPM_CONFIG_CAFILE`, and the proxy variables | always |
@@ -488,8 +493,9 @@ and the type modules. Reference: [docs/architecture/nodes.md](../docs/architectu
 | rpm: `/etc/outpost/gitea-rpm.asc`, `/etc/yum.repos.d/outpost.repo`, `/etc/yum.repos.d.disabled/` | the key; one `[outpost-<distro>]` section per group (`gpgcheck=1`, `sslcacert`); the stock `*.repo` files moved aside | RHEL family |
 | `/usr/local/sbin/outpost-egress`, `outpost-egress.service`, `/var/log/outpost-egress.log` | the seal (§8) | always |
 | `/usr/local/bin/coredns`, `/etc/systemd/system/outpost-dns.service` | CoreDNS from Gitea | always, after the seal |
-| `/usr/local/bin/docker*`, `/etc/systemd/system/docker.service`, `/usr/local/lib/docker/cli-plugins/docker-{compose,buildx}`, group `docker` | Docker's static binaries and the plugins, from Gitea; the daemon is restarted on a version change | compose, swarm |
-| `/etc/rancher/k3s/registries.yaml`, `/var/lib/rancher/k3s/agent/images/k3s-airgap-images.tar.gz`, `/usr/local/bin/k3s`, the installer's `k3s.service` or `k3s-agent.service` | k3s from Gitea, installed with `INSTALL_K3S_SKIP_DOWNLOAD=true`; containerd trusts the CA for the Gitea name; no `docker.io` entry | k3s |
+| `/usr/local/bin/docker*`, `/etc/systemd/system/docker.service`, `/usr/local/lib/docker/cli-plugins/docker-{compose,buildx}`, group `docker` | Docker's static binaries and the plugins, from Gitea; the daemon is restarted when the binaries were replaced or `daemon.json` or the unit changed, and only then | compose, swarm |
+| `/etc/rancher/k3s/registries.yaml`, `/var/lib/rancher/k3s/agent/images/k3s-airgap-images.tar.gz`, `/usr/local/bin/k3s`, the installer's `k3s.service` or `k3s-agent.service` | k3s from Gitea, installed with `INSTALL_K3S_SKIP_DOWNLOAD=true` and `--node-ip <the node's ip>` on the server and every agent; containerd trusts the CA for the Gitea name; no `docker.io` entry. `registries.yaml` is written on every setup and k3s restarted when it changed | k3s |
+| `/etc/rancher/k3s/outpost-install-exec` | the `INSTALL_K3S_EXEC` k3s was last installed with (mode 0600, never the token), written after the installer succeeds; the installer runs again when it differs | k3s |
 | ConfigMap `default/outpost-proxy` | the proxy variables for pods (`envFrom`, optional) | k3s server, with a proxy (deleted without) |
 | `/usr/local/bin/gitea-runner`, `/etc/outpost/runner.yaml`, `/var/lib/outpost-runner/{.runner,work}`, `outpost-runner.service` | the Actions runner in host mode: capacity 1, no cache, labels `<infra>:host` (and `docker:host`) on its command line | first node of each infrastructure |
 | `/tmp/outpost-checks/<name>/` | a smoke check's folder, removed after the check | during `check` |
@@ -659,9 +665,18 @@ it is true.
 `upload` again changes nothing that is already right: versions are compared before an install,
 tokens are checked against the server, `app.ini` is written once, a swarm is not initialised twice,
 a runner Gitea knows is not registered again, a file Gitea has is answered 409 and counted as
-"already there", and an image blob or tag Gitea has is not sent again.
+"already there", and an image blob or tag Gitea has is not sent again. A file that already holds
+the same content is not rewritten, and a runtime is restarted only when what it reads at start
+changed: Docker when its binaries, `daemon.json` or unit changed; k3s when `registries.yaml`
+changed, and reinstalled when its version or command line changed. The other half holds too: a
+changed input (a new node address, Gitea name or CA, `args:`) reaches the running runtime on the
+next run ([0007](changes/0007-node-config-stays-current.md)).
 Tests: `tests/test_gitea_setup.py::test_setup_is_idempotent`;
-`tests/test_infra.py::test_compose_setup_skips_installed_docker`, `test_swarm_init_and_join`;
+`tests/test_ssh.py::test_a_write_replaces_the_file_only_when_its_content_differs`;
+`tests/test_infra.py::test_compose_setup_skips_installed_docker`, `test_swarm_init_and_join`,
+`test_docker_restarts_only_when_its_config_changed`,
+`test_k3s_second_run_restarts_nothing_and_a_new_gitea_name_restarts_k3s`,
+`test_k3s_runs_the_installer_again_when_its_command_line_changed`;
 `tests/test_gitea_client.py::test_an_image_gitea_already_has_counts_as_already_there`,
 `test_generic_upload_and_exists`. No test runs a whole `infra setup` or `proxy setup` twice yet.
 
@@ -768,8 +783,11 @@ stops on a mismatching manifest or an invalid signature: no test yet.
 
 **G-16. Nodes use Gitea only, over TLS they verify.** Every client points at Gitea and trusts the
 private CA; no insecure flag is written anywhere; stock package sources are moved aside (on nodes)
-or overwritten (in the config image); a source is written only for what Gitea serves.
-Tests: `tests/test_infra.py::test_client_files_point_everything_at_gitea`,
+or overwritten (in the config image); a source is written only for what Gitea serves, and an
+upload keeps the sources Gitea serves even when its box holds fewer.
+Tests: `tests/test_gitea_client.py::test_a_smaller_box_keeps_the_package_sources_gitea_has`,
+`test_upload_records_what_gitea_serves_after_a_smaller_box`;
+`tests/test_infra.py::test_client_files_point_everything_at_gitea`,
 `test_client_files_for_apk_and_rpm_point_at_gitea_only`,
 `test_prepare_node_on_alpine_configures_apk_and_parks_the_stock_repositories`,
 `test_prepare_node_on_rocky_configures_dnf_and_parks_the_stock_repo_files`,

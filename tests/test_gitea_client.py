@@ -183,6 +183,68 @@ def test_upload_box_sends_apk_and_rpm_and_records_them_for_the_config_image(clie
     assert ("pkgs/config", "latest") in fake_gitea.manifests
 
 
+def _box_with(folder: Path, files: dict[str, bytes]) -> Path:
+    """A box folder with these files (path below the box -> bytes) and its manifest."""
+    from outpost import box as boxmod
+
+    for name, data in files.items():
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_bytes(data)
+    boxmod.write_manifest(folder)
+    return folder
+
+
+def test_a_smaller_box_keeps_the_package_sources_gitea_has(client, fake_gitea, tmp_path, ca_pem):
+    """The config image and state/upload.json name what Gitea serves, not only what this box held:
+    the recorded sources and the box's are the candidates, and Gitea confirms each one."""
+    from outpost.endpoints import GiteaEndpoint
+    from outpost.gitea.upload import upload_box
+
+    gitea = GiteaEndpoint(name="gitea.internal", ip="10.0.0.5", org="pkgs")
+    quiet = lambda *_: None  # noqa: E731
+    first = _box_with(
+        tmp_path / "first",
+        {
+            "apt/bookworm/curl_8.5.0_amd64.deb": b"!<arch>\ndebian",
+            "apk/v3.20/curl-8.9.1-r1.apk": b"apk1",
+            "rpm/rocky9/curl-7.76.1-29.el9.x86_64.rpm": b"rpm1",
+        },
+    )
+    recorded = upload_box(first, client, gitea, ca_pem, "amd64", log=quiet)["config_image"]
+    assert recorded == {"distros": ["bookworm"], "apk_branches": ["v3.20"], "rpm_distros": ["rocky9"]}
+    smaller = _box_with(tmp_path / "smaller", {"files/tool/1.0/tool.txt": b"tool"})
+    recorded_and_gone = {**recorded, "distros": ["bookworm", "noble"]}  # noble: recorded, but Gitea has no such suite
+    stats = upload_box(smaller, client, gitea, ca_pem, "amd64", log=quiet, recorded=recorded_and_gone)
+    assert stats["config_image"] == recorded
+    assert ("GET", "/api/packages/pkgs/debian/repository.key") in fake_gitea.requests
+
+
+def test_upload_records_what_gitea_serves_after_a_smaller_box(workspace_dir, client, fake_gitea, monkeypatch, tmp_path):
+    """upload() hands the previous state/upload.json to upload_box, so the record keeps its sources."""
+    from contextlib import contextmanager
+
+    import outpost.gitea
+    from outpost import pki
+    from outpost.gitea.upload import upload
+    from outpost.system import AirGappedSystem
+    from outpost.workspace import Workspace
+
+    fake_gitea.debian["bookworm"] = ["curl_8.5.0_amd64.deb"]
+    pki.ensure_ca(Workspace(workspace_dir))
+    workspace = Workspace(workspace_dir)
+    workspace.write_state("gitea", {"ip": "10.0.0.5"})
+    workspace.write_state("upload", {"distros": ["bookworm"], "apk_branches": [], "rpm_distros": []})
+
+    @contextmanager
+    def connect(system):
+        yield client
+
+    monkeypatch.setattr(outpost.gitea, "connect", connect)
+    box = _box_with(tmp_path / "box", {"files/tool/1.0/tool.txt": b"tool"})
+    upload(AirGappedSystem.load(workspace_dir), [box], log=lambda *_: None)
+    assert workspace.read_state("upload")["distros"] == ["bookworm"]
+
+
 def test_upload_puts_every_image_under_the_organisation(client, fake_gitea, tmp_path, ca_pem):
     """python:3.12-slim lands as pkgs/library/python, bitnami/redis as pkgs/bitnami/redis; no other org is made."""
     from outpost import box as boxmod

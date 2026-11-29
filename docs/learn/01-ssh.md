@@ -301,9 +301,13 @@ So the command line ssh sends is only `bash -s`, wrapped in the markers; the scr
 quotes and lines, travels as data. Chapter [02](02-shell-scripts.md) is about that script.
 
 `Host.write` needs stdin for the file's content, so its few steps go on the command line instead, as
-`bash -c '...'` quoted with `shlex.quote`, and `cat > file` copies stdin into the file. No temporary
-file, no scp. `umask 077` comes before `cat`, so a new file is 600 until `chmod` gives it its mode
-(chapter [04](04-users-and-permissions.md) explains the umask).
+`bash -c '...'` quoted with `shlex.quote`. No scp. `umask 077` comes first, so a new file is 600 until
+`chmod` gives it its mode (chapter [04](04-users-and-permissions.md) explains the umask). The content
+then goes to a `mktemp` file, and is copied over the file only when the two differ by sha256
+(`replace_with_stdin_if_different` in [`commands.py`](../../outpost/ssh/commands.py)); the script
+prints `changed` or `unchanged`, and `write` returns `True` or `False`. A step that must restart a
+service when its config changed, and only then, uses that answer (chapter
+[14](14-containers-and-docker.md)).
 
 ### `put`: a private folder, scp, then root
 

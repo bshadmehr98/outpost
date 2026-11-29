@@ -266,7 +266,7 @@ sequenceDiagram
     N->>H: package sources, then seal
     N->>H: CoreDNS
     H->>G: download coredns (sealed)
-    C->>N: install_docker(host, ctx)
+    C->>N: install_docker(host, ctx, facts["ip"])
     H->>G: download docker, compose, buildx (sealed)
     I->>H: runner.install_runner_for
     I->>I: write state/infra-dev.json
@@ -286,13 +286,14 @@ works out, once, what every step needs, in a `NodeContext`:
   made from `servers.yml` and `state/gitea.json`: the name, the IP, the organisation and the URL of
   every registry. It raises when Gitea is not set up yet.
 - `ca_pem`: the text of `pki/ca.crt`.
-- `distros`, `apk_branches`, `rpm_distros`: what the last upload put into Gitea (`state/upload.json`).
+- `distros`, `apk_branches`, `rpm_distros`: what Gitea serves, as the last upload recorded it (`state/upload.json`).
 - `allow`: the infrastructure's `allow:` list, the other nodes' IPs (one `host.ip()` each when there
   is more than one node), and the egress proxy's address when it runs on its own server.
 - `proxy`: the egress proxy, or `None`.
 
 **The type.** `TYPES["compose"]` is [`infra/compose.py`](../../outpost/infra/compose.py). Its `setup`
-calls, for each node, `node.prepare_node(host, ctx)` and then `node.install_docker(host, ctx)`.
+calls, for each node, `node.prepare_node(host, ctx)` and then `node.install_docker(host, ctx, ip)`
+with the node's address from its facts.
 
 **Steps 1 to 6: `prepare_node`** in [`infra/node/__init__.py`](../../outpost/infra/node/__init__.py).
 It first calls `host.facts()` and `versions.check_server_arch`, then:
@@ -303,10 +304,9 @@ It first calls `host.facts()` and `versions.check_server_arch`, then:
 2. **Client files.** `write_client_files` in [`node/trust.py`](../../outpost/infra/node/trust.py)
    asks [`client_config`](../../outpost/client_config/__init__.py) for the files, as text:
    `client_files()` (`/etc/pip.conf`, the npmrc files, `/etc/outpost/ca.crt`, apt's CA setting, and
-   so on) and `node_files()` (`/etc/docker/daemon.json` with the node's IP as DNS,
-   `/etc/docker/certs.d/<gitea>/ca.crt`, the Corefile, `/etc/outpost/resolv.conf`,
-   `/etc/profile.d/outpost.sh`). Each one is a
-   `host.write`. `merge_proxy_settings` ([`node/proxy_settings.py`](../../outpost/infra/node/proxy_settings.py))
+   so on) and `node_files()` (`/etc/docker/certs.d/<gitea>/ca.crt`, the Corefile,
+   `/etc/outpost/resolv.conf`, `/etc/profile.d/outpost.sh`). Each one is a
+   `host.write`, which leaves a file with the same content alone. `merge_proxy_settings` ([`node/proxy_settings.py`](../../outpost/infra/node/proxy_settings.py))
    merges the egress proxy's settings into the Docker client config and `/etc/environment`; without
    an egress proxy it removes what it wrote before and leaves `/etc/outpost/proxy.env` as a comment.
    `trust_ca` copies the CA into the system trust store and runs `update-ca-certificates` (or
@@ -331,8 +331,9 @@ It first calls `host.facts()` and `versions.check_server_arch`, then:
 
 **Docker.** `install_docker` in [`node/docker.py`](../../outpost/infra/node/docker.py) compares
 `docker --version` with `versions.DOCKER`. When it differs, one script downloads
-`docker-<version>.tgz` from Gitea and unpacks it into `/usr/local/bin`; then `docker.service` is
-written and restarted. A second script installs the Compose and buildx plugins into
+`docker-<version>.tgz` from Gitea and unpacks it into `/usr/local/bin`. Then `daemon.json` (the
+node's IP as DNS) and `docker.service` are written, and Docker is restarted when the binaries were
+replaced or either file changed; `host.write` says whether it did. A second script installs the Compose and buildx plugins into
 `/usr/local/lib/docker/cli-plugins/` (each unless it is at its pinned version) and waits until
 `docker info` answers. Every download already runs sealed, so a successful setup proves the box held
 what the node needed.

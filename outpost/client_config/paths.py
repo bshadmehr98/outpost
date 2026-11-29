@@ -13,6 +13,7 @@ PATH_PROFILE = "/etc/profile.d/outpost.sh"
 PATH_ENVIRONMENT = "/etc/environment"
 PATH_COREFILE = "/etc/outpost/Corefile"
 PATH_NODE_RESOLV_CONF = "/etc/outpost/resolv.conf"  # handed to k3s so pods use the node's DNS
+PATH_DOCKER_DAEMON_CONFIG = "/etc/docker/daemon.json"  # written by the Docker step, which restarts dockerd
 
 # Reached directly, never through the egress proxy; the seal lets every server reach them.
 PRIVATE_NETS = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")

@@ -417,8 +417,9 @@ privilege down, not to pretend to remove it.
 2. **Read the bits.** Extend `permissions_in_words` in [`ssh/permissions.py`](../../outpost/ssh/permissions.py)
    to say "(setuid)" when bit `0o4000` is set, and write a test for `0o4755` and `0o0644` in
    [`tests/test_ssh.py`](../../tests/test_ssh.py).
-3. **A window for secrets.** `Host.write` runs `umask 077` before `cat > file`, and `chmod` after.
-   What mode would a new file have between `cat` and `chmod` without the `umask` (think of the usual
+3. **A window for secrets.** `Host.write` runs `umask 077` first, saves the content in a `mktemp`
+   file, copies it over the file with `cat "$new" > file` when it differs, and runs `chmod` last. What
+   mode would a new file have between that `cat` and `chmod` without the `umask` (think of the usual
    umask, 022)? Read `test_write_never_creates_the_file_more_open_than_600` in
    [`tests/test_ssh.py`](../../tests/test_ssh.py): how does its fake `cat` see the file's mode at the
    moment the content arrives? Remove the `umask` line and run the test.

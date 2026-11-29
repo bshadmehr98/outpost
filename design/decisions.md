@@ -316,6 +316,15 @@ versions compare as numbers, and rotation sets the proxy up again. Lessons: chec
 you stop anything; a version test is "older than", not "not equal"; and a rotation must list every
 place the old secret was written.
 
+**The right file on disk, the old config in memory.** `infra setup` rewrote `daemon.json` on every
+run but restarted Docker only for new binaries, and wrote `registries.yaml` only when it installed
+k3s. Run again after a node got a new address or Gitea a new name, it reported success while the
+running daemons still used the old values; `infra verify` read the files and agreed. Rule 5 was
+read as "a second run changes nothing", and the other half, "a changed input reaches the running
+service", was missed. Now `Host.write` says whether a file changed and the runtime restarts on
+exactly that ([0007](changes/0007-node-config-stays-current.md)). Lesson: for a service that reads
+its config at start, idempotence means "restart when the config changed, and only then".
+
 ## Implementation decisions
 
 From now on, a small choice made while building, where the design leaves a question open, gets a

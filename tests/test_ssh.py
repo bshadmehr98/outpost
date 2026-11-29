@@ -68,7 +68,7 @@ def fake_bin(tmp_path):
     folder = tmp_path / "bin"
     folder.mkdir()
     (folder / "chown").write_text(f'#!/bin/sh\necho "$@" >> {tmp_path}/chown.log\n')
-    (folder / "cat").write_text(f"#!/bin/bash\nstat -L -c %a /proc/$$/fd/1 >> {tmp_path}/cat.log\nexec /bin/cat\n")
+    (folder / "cat").write_text(f'#!/bin/bash\nstat -L -c %a /proc/$$/fd/1 >> {tmp_path}/cat.log\nexec /bin/cat "$@"\n')
     for program in folder.iterdir():
         program.chmod(0o755)
     return folder
@@ -77,7 +77,8 @@ def fake_bin(tmp_path):
 def test_write_never_creates_the_file_more_open_than_600(tmp_path, fake_bin):
     secret = tmp_path / "etc" / "gitea" / "app.ini"
     LocalHost(fake_bin).write(str(secret), "SECRET_KEY = x\n", mode="0640")
-    assert (tmp_path / "cat.log").read_text() == "600\n", "the file was more open while its content was written"
+    modes = (tmp_path / "cat.log").read_text().split()
+    assert modes and set(modes) == {"600"}, "a file was more open while the content was written into it"
     assert secret.read_text() == "SECRET_KEY = x\n" and secret.stat().st_mode & 0o777 == 0o640
 
 
@@ -106,3 +107,22 @@ def test_put_removes_the_staging_folder_when_scp_fails(tmp_path, fake_bin):
     with pytest.raises(CommandFailed):
         LocalHost(fake_bin, scp_fails=True).put(local, str(tmp_path / "gitea-installed"), via=str(via))
     assert list(via.iterdir()) == []
+
+
+def test_a_write_replaces_the_file_only_when_its_content_differs(tmp_path):
+    """Host.write's script answers "changed" for a new or different file and "unchanged" for the same
+    content, so a step can restart a service only when its config changed."""
+    from outpost.ssh.commands import replace_with_stdin_if_different
+
+    file = tmp_path / "daemon.json"
+
+    def write(content: str) -> str:
+        script = replace_with_stdin_if_different(str(file))
+        return subprocess.run(["bash", "-c", script], input=content, capture_output=True, text=True, check=True).stdout
+
+    assert write('{"dns": ["10.0.0.11"]}\n') == "changed\n" and file.read_text() == '{"dns": ["10.0.0.11"]}\n'
+    inode = file.stat().st_ino
+    assert write('{"dns": ["10.0.0.11"]}\n') == "unchanged\n"
+    assert write('{"dns": ["10.0.0.12"]}\n') == "changed\n" and file.read_text() == '{"dns": ["10.0.0.12"]}\n'
+    assert file.stat().st_ino == inode  # written in place: a bind-mounted file keeps working
+    assert list(tmp_path.iterdir()) == [file]

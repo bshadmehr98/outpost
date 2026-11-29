@@ -365,8 +365,8 @@ def test_prepare_node_with_a_proxy_elsewhere():
     assert (
         "10.0.0.40" in host.files[egress.SCRIPT_PATH] and "owner" not in host.files[egress.SCRIPT_PATH]
     )  # not the proxy host
-    assert (
-        not any("docker.service.d" in p for p in host.files) and "proxies" not in host.files["/etc/docker/daemon.json"]
+    assert not any("docker.service.d" in p for p in host.files) and "proxies" not in client_config.docker_daemon_config(
+        "10.0.0.11"
     )
 
 

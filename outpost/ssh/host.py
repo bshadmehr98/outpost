@@ -13,6 +13,7 @@ from pathlib import Path
 
 from outpost.ssh.commands import (
     ADDRESS_ON_DEFAULT_ROUTE,
+    CHANGED,
     FIRST_ADDRESS,
     ONLY_OWNER_FOR_NEW_FILES,
     PRINT_FACTS,
@@ -20,6 +21,7 @@ from outpost.ssh.commands import (
     first_of,
     make_private_folder_for_ssh_user,
     print_owner_and_permissions,
+    replace_with_stdin_if_different,
 )
 from outpost.ssh.errors import CommandFailed, Result, SshError, Unreachable
 from outpost.ssh.markers import command_finished, decode, exit_code, ssh_logged_in, without_markers, wrap_with_markers
@@ -77,11 +79,13 @@ class Host:
             raise CommandFailed(f"[{self.alias}] command failed (exit {result.returncode}):\n{output}", result)
         return result
 
-    def write(self, path: str, content: str | bytes, mode: str = "0644") -> None:
+    def write(self, path: str, content: str | bytes, mode: str = "0644") -> bool:
         """Create or replace a file on the server, owned by root. Makes its folder if needed.
 
         A new file is made with mode 600 and gets `mode` only after its content is in, so a secret is
-        never readable by others, even for a moment.
+        never readable by others, even for a moment. A file that already holds exactly this content
+        is left as it is (only its mode is set), so a caller can restart a service only when its
+        config changed.
 
         Args:
             path: where to write it on the server.
@@ -89,6 +93,9 @@ class Host:
             mode: its permissions, as chmod takes them. Each digit is owner, group, others;
                 read = 4, write = 2, execute = 1. "0644" = owner read+write, others read.
                 "0600" = only the owner (for secrets). "0755" = for programs.
+
+        Returns:
+            True if the file was new or its content changed; False if it held this content already.
 
         Raises:
             Unreachable: ssh could not log in, or the connection broke.
@@ -100,8 +107,8 @@ class Host:
         save_stdin_to_file = all_of(
             [
                 f"mkdir -p {folder}",  # -p: also make parent folders; no error if it exists
-                ONLY_OWNER_FOR_NEW_FILES,
-                f"cat > {file}",  # cat copies stdin (the content) into the file
+                ONLY_OWNER_FOR_NEW_FILES,  # a new file is 600 until the chmod below
+                replace_with_stdin_if_different(file),  # prints "changed" or "unchanged"
                 f"chmod {mode} {file}",
                 print_owner_and_permissions(file),  # for the log below
             ]
@@ -111,7 +118,15 @@ class Host:
         )
         if not result.ok:
             raise CommandFailed(f"[{self.alias}] could not write {path}: {result.stderr.strip()}", result)
-        logger.debug("[%s] wrote %s: %s", self.alias, path, permissions_in_words_from_stat(result.stdout))
+        changed = result.stdout.split()[0] == CHANGED
+        logger.debug(
+            "[%s] wrote %s (%s): %s",
+            self.alias,
+            path,
+            "changed" if changed else "unchanged",
+            permissions_in_words_from_stat(result.stdout),
+        )
+        return changed
 
     def put(self, local: Path, remote: str, mode: str = "0644", via: str = "/tmp") -> None:
         """Upload a file from this machine to the server, owned by root.

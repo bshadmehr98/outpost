@@ -241,13 +241,16 @@ Line by line:
 - `cache 30`: keep answers up to 30 seconds. `reload`: re-read the Corefile when it changes.
   `errors`: log errors.
 
-`node_files`, in the same file, puts the Corefile on the node together with the two files that point
-containers and pods at it:
+`node_files`, in the same file, puts the Corefile on the node together with the file that points
+pods at it, and `docker_daemon_config` is the one for containers (the Docker step writes it, chapter
+[14](14-containers-and-docker.md)):
 
 ```python
-        "/etc/docker/daemon.json": json.dumps({"dns": [node_ip]}, indent=2) + "\n",
-        ...
         PATH_NODE_RESOLV_CONF: f"nameserver {node_ip}\n",
+```
+
+```python
+    return json.dumps({"dns": [node_ip]}, indent=2) + "\n"
 ```
 
 `daemon.json`'s `dns` makes Docker hand the node's address to every container (directly on the
@@ -263,7 +266,7 @@ resolv.conf with one non-loopback nameserver, the node.
 ```
 
 ```python
-        _install(host, ctx, f"agent --resolv-conf {PATH_NODE_RESOLV_CONF}", join, log)
+        agent_args = f"agent --node-ip {facts[host.alias]['ip']} --resolv-conf {PATH_NODE_RESOLV_CONF}"
 ```
 
 The kubelet gives this file to pods that use the node's DNS, among them k3s's cluster CoreDNS. So a
