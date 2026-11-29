@@ -111,8 +111,7 @@ the overlay network (2377, 7946, 4789) is not sealed. A service scheduled on any
 image from Gitea by its Gitea name (`gitea.lab/pkgs/library/alpine:3.20`); every node trusts the
 same CA.
 
-Extra verifications: the Compose ones without `compose plugin` and `buildx plugin`, plus
-`swarm active`.
+Extra verifications: the Compose ones, plus `swarm active`.
 
 ## k3s
 
@@ -151,9 +150,11 @@ version`, both passing on a node without a runner). The result goes to `state/ve
 It only reads; it never fixes. If a line is not `ok`, run setup again and read its log. The
 `... at pinned version` names end with the version from `outpost/versions.py`.
 
-Every node runs these: `gitea in /etc/hosts`, `gitea name restored at boot`, `gitea reachable
-with trusted TLS` (with `--cacert`), `system trust store has the CA` (without it), `pip points at
-gitea` (and no `extra-index-url`), `npm points at gitea`, `package sources are gitea only`, `node
+Every node runs these: `gitea in /etc/hosts` (the name resolves to Gitea's IP exactly), `gitea
+name restored at boot`, `gitea reachable with trusted TLS` (with `--cacert`), `system trust store
+has the CA` (without it), `pip points at gitea` (and no `extra-index-url`), `npm points at gitea`
+(`/etc/npmrc` and `/usr/local/etc/npmrc` name Gitea's registry, and no `registry` line in them or
+in `/root/.npmrc` names another), `package sources are gitea only`, `node
 dns for containers running`, `package index updates offline`, `egress sealed`, `public internet
 rejected`, `egress seal survives reboot`, `routed traffic sealed too (containers, pods)`, `egress
 script is the current one`, `coredns at pinned version` and `pip.conf unchanged`.
@@ -163,3 +164,6 @@ pick their command on the node from `/etc/os-release` (`apt-get update`, `apk up
 `dnf makecache`), so the table reads the same on every family. The first needs at least one source
 that points at Gitea as well as none that points elsewhere (an empty `outpost.list` fails it), and
 the second takes the exit status of apt-get, apk or dnf itself.
+
+The setup probes that decide which sources to write are GET requests (`curl -fsS -o /dev/null`) for
+apt, apk and rpm alike: the request the package manager will make.

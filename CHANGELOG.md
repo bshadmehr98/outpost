@@ -43,6 +43,13 @@ All notable changes to Outpost. The format follows Keep a Changelog; versions fo
 - Migration: re-run `outpost upload` so images land under `pkgs`, re-run `outpost infra setup <name>` so `daemon.json` and `registries.yaml` are rewritten, and change the `FROM` and `image:` lines of your projects to the Gitea names (`outpost init` templates and `demo/` are updated; an existing `demo/` folder is yours to edit).
 
 ### Fixed
+- `package sources are gitea only` passed on apt nodes with a foreign source in `/etc/apt/sources.list.d/`: setup parks `/etc/apt/sources.list`, `grep` exited 2 for the missing file, and under `pipefail` the `! grep ... | grep -v` pipeline passed. The "none other" halves now ignore the listing's status, and match Gitea's URL as a fixed string. See design/changes/0008-verifications-and-report.md.
+- `gitea in /etc/hosts` matched the IP as a pattern anywhere on the line (10.0.0.1 passed for 10.0.0.10); it now compares the address exactly and says what the name resolves to.
+- `npm points at gitea` proves both halves: `/etc/npmrc` and `/usr/local/etc/npmrc` name Gitea's registry, and no `registry` line (scoped ones too) there or in `/root/.npmrc` names another.
+- The host facts and `infra setup` read Docker's version from the daemon, not the client: binaries replaced without a restart showed no drift and setup said "already installed". Setup now restarts a daemon that runs another version than its binaries; a daemon that does not answer shows as drift (`docker daemon not answering (client 29.9.2)`); the facts gain `docker_client`.
+- The report's verdict said "Sealed and verified" with a server unreachable when last inspected, or running another version than the pinned one; both now make it "Not fully proven". Only the servers in `servers.yml` count. `outpost report` still exits 0.
+- Swarm nodes verify `compose plugin` and `buildx plugin`, as compose nodes do.
+- The apk and rpm source probes in `infra setup` are GET requests, like apt's, instead of HEAD.
 - `outpost gitea backup` writes to `backups/` in the workspace wherever outpost runs; it used the current directory.
 - `outpost upload` prints a warning when it cannot check the box's signature (no `manifest.sig`, or `pki/box.pub` missing), instead of skipping the check without a word.
 - `outpost fetch`: one image or file that fails no longer stops the rest of its kind; it is listed at the end and the exit code is still 1.

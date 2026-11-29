@@ -195,7 +195,8 @@ Before=outpost-dns.service docker.service k3s.service k3s-agent.service gitea.se
 ```
 
 Verify checks both halves: "gitea in /etc/hosts" (`getent hosts`, which asks the C library the way a
-program would) and "gitea name restored at boot" (`systemctl is-enabled outpost-hosts.service`).
+program would, and whose address must be Gitea's exactly) and "gitea name restored at boot"
+(`systemctl is-enabled outpost-hosts.service`).
 
 ### Merging `/etc/environment`
 

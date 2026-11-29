@@ -209,7 +209,9 @@ scope unnecessary. The integration suite checks that the token gets a 403 from t
 bumping the pinned Docker replaced the binaries on disk while the old daemon kept running, and
 `verify` was happy because `docker --version` is the client. Fixed with an explicit restart and
 a `docker info` version check in `verify`. Lesson: verify the server side of everything, not the
-client.
+client. The host facts and `install_docker`'s "already installed" kept reading the client until
+[0008](changes/0008-verifications-and-report.md); a lesson learned in one place is a grep for the
+same mistake everywhere else.
 
 **Back up by stopping Gitea, not by `gitea dump`.** `gitea dump` writes the database as SQL and
 restoring it needs the `sqlite3` CLI on the server, which a minimal host does not have. Stopping
@@ -256,6 +258,15 @@ answer HEAD too, but a GET is what the client will do), the sources check needs 
 source per family as well as no foreign one, and the index check takes the tool's own exit status.
 Lessons: probe with the request the client will make; every "only X" check needs an "at least one
 X" half; and in a shell check, a pipeline's status is its last command's.
+
+**`!` in front of a pipeline under `pipefail` turns any failure into a pass.** The "no foreign apt
+source" half was `! grep -rhs '^deb ' /etc/apt/sources.list /etc/apt/sources.list.d/ | grep -v
+<gitea>`. Setup parks `/etc/apt/sources.list`, so the first `grep` exited 2 on every node Outpost set
+up; `pipefail` made the pipeline fail whatever the second `grep` found, and `!` made the verification
+pass with a foreign source present. The unit test ran the command without `pipefail`, so it never
+saw it. Fix: `no_line_other_than` (`! { lines || true; } | grep -vF -- allowed`), and the test runs
+the way `Host.run` does ([0008](changes/0008-verifications-and-report.md)). Lessons: make sure only
+one command can decide a negated pipeline; run a script in a test the way the server runs it.
 
 **A program can be confined by path, below every permission bit.** The proxy's configuration was
 `/etc/outpost/proxy.conf`, mode 0644, readable by the proxy's user (`runuser ... head` read it). In

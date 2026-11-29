@@ -240,7 +240,18 @@ RESTART_DOCKER = "systemctl daemon-reload && systemctl enable docker >/dev/null 
 ```
 
 and the compose and swarm verifications ask the *daemon* its version,
-`docker info --format '{{.ServerVersion}}'`, not the client.
+`docker info --format '{{.ServerVersion}}'`, not the client. `install_docker` asks both: the binaries
+decide whether to install, the daemon whether to restart.
+
+```python
+    client, daemon = _docker_versions(host)
+    if versions.DOCKER not in client:
+        _install_docker_binaries(host, ctx, client, log)
+    elif daemon != versions.DOCKER:
+```
+
+Binaries at the pinned version under a daemon that runs another one (or none) get a restart, not a
+second download.
 
 ### Drift: `hosts/`
 
@@ -257,9 +268,17 @@ workloads. `inspect_server` turns it into a dict and never raises: an unreachabl
 ```
 
 k3s counts as the same when only the `+k3sN` suffix differs. tinyproxy is not pinned (it is the
-distro's package), so it never drifts. Look at how `FACTS_SCRIPT` reads Docker's version:
-`docker --version`, which is the client. The verification asks the daemon; the drift table does not
-(exercise 3).
+distro's package), so it never drifts. `FACTS_SCRIPT` reads Docker's version from the daemon, and
+keeps the binary's beside it:
+
+```bash
+echo "docker=$(v=$(docker info --format '{{.ServerVersion}}' 2>/dev/null) && echo "$v")"
+echo "docker_client=$(docker --version 2>/dev/null | sed -E 's/.*version ([^,]+),.*/\1/')"
+```
+
+`v=$(...) && echo "$v"` prints only when `docker info` succeeded, so a daemon that does not answer
+gives an empty `docker=`, and `version_drift` reports `docker daemon not answering (client 29.9.2)`
+instead of nothing.
 
 [`hosts/cache.py`](../../outpost/hosts/cache.py) writes each answer to `state/hosts/<alias>.json`
 with a `seen` time, and `cached_facts` reads them back without any ssh. `gitea setup`, `infra setup`,
@@ -311,11 +330,13 @@ their infrastructure is set up again. Rotation is a maintenance window, not a ba
 `servers.yml`. [`report/verdict.py`](../../outpost/report/verdict.py) gives the one-line answer:
 
 ```python
-        "ok": not open_ and not problems and not leaks and bool(verified),
+        "ok": not open_ and not unreachable and not drift and not problems and not leaks and bool(verified),
 ```
 
-OK means: no reachable server is open, every verification passed, no deployed demo reports internet
-access, and at least one infrastructure was verified. The page shows when each verification and
+OK means sealed and verified, and nothing known to be wrong: every server in `servers.yml` answered
+when last asked and none is open, none runs another version than the pinned one, every verification
+passed, no deployed demo reports internet access, and at least one infrastructure was verified.
+`outpost report` exits 0 whatever the verdict: the report is a document; `infra verify` is the gate. The page shows when each verification and
 smoke check ran and when each server was last asked, so a reader sees how old each piece of evidence
 is.
 
@@ -372,6 +393,17 @@ pinned Docker replaced the binaries on disk while the old daemon kept running, a
 because `docker --version` is the client. Fixed with an explicit restart and a check of the daemon's
 version in `verify`. Lesson: verify the server side of everything, not the client.
 
+**The lesson was learned once, in one place.** The verification asked the daemon, but the facts
+(`outpost hosts`, the dashboard, the report) and `install_docker`'s "already installed" still read
+`docker --version`. Binaries replaced without a restart showed no drift, and setting up again said
+"already installed" and left the old daemon running. Both ask the daemon now
+([design/changes/0008](../../design/changes/0008-verifications-and-report.md)). Lesson: when a lesson
+is learned, grep for every other place that makes the same mistake.
+
+**A verdict that says OK too easily.** `verdict()` used to ignore servers that were unreachable when
+last asked, and drift: with one node down, nobody knew whether it was sealed, and the first line of
+the report said it was. A proof says "not proven" for what it has not seen.
+
 **Facts about machines are cached as files.** `state/hosts/<alias>.json` is written by every command
 that touches a host and by `outpost hosts --refresh`. The Machines page and the report read the files,
 so they are instant and work offline, and the only ssh the dashboard does by itself is an optional
@@ -387,18 +419,22 @@ five-minute heartbeat. Files are the state, again.
    Gitea stays stopped with its data moved aside. Decide what a failed restore should leave behind
    (the old data back in place, and Gitea started?), write it with a trap, and test the script with real
    bash and a fake `tar`, as exercise 2 of chapter [18](18-testing-infrastructure-code.md) does.
-3. **Ask the daemon.** Change `FACTS_SCRIPT` in [`hosts/inspect.py`](../../outpost/hosts/inspect.py)
-   so `docker=` is the daemon's version (`docker info --format '{{.ServerVersion}}'`), falling back to
-   the client's when the daemon is down. Update `test_inspect_parses_facts_services_and_workloads` in
-   [`tests/test_day_two.py`](../../tests/test_day_two.py).
+3. **Ask the daemon, everywhere.** `FACTS_SCRIPT` and `install_docker` now read the daemon's version
+   ([design/changes/0008](../../design/changes/0008-verifications-and-report.md), section 1). Do the
+   same review for k3s: `FACTS_SCRIPT` reads `k3s --version`, the binary. What does a node report
+   after the k3s binary is replaced and the service not restarted? Find a command that asks the
+   running server (the `kubectl get nodes` output has a version column) and decide whether it is worth
+   a change.
 4. **No accidental downgrade.** `install_binary` replaces any version that is not the pin, after a
    backup, even one that is *newer*. Gitea will not start on a database migrated by a newer release.
    Make setup stop with a clear error when the installed version is newer than `versions.GITEA`.
    Compare versions as tuples of integers, not strings (`"28.10.0" < "28.9.0"` as strings). Add a test
    to [`tests/test_day_two.py`](../../tests/test_day_two.py).
-5. **Think.** `verdict()` ignores unreachable servers and drift: a system with one server down and one
-   running an old Docker can still read "OK". Is that right for an auditor? Write down what you would
-   change and why, before changing anything.
+5. **Think.** `verdict()` now says "Not fully proven" while a server is unreachable or drifted, and
+   `outpost report` still exits 0 (read why in
+   [design/changes/0008](../../design/changes/0008-verifications-and-report.md), section 5). A stale
+   verification is the next gap: `state/verify-prod.json` from three months ago still counts. Should
+   the verdict look at `verified_at`? What age would you pick, and what would the page say?
 
 ## Further reading
 
