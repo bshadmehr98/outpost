@@ -1,7 +1,7 @@
 """What Host's methods give back: a Result, or one of these errors.
 
 SshError                 base class: `except SshError` catches both below
-├── Unreachable          ssh failed: the command did not run, or did not finish
+├── Unreachable          ssh failed: the command did not run, or did not finish (or in time)
 └── CommandFailed        the command ran and failed; `.result` has its output
 """
 
@@ -36,7 +36,8 @@ class Unreachable(SshError):  # noqa: N818 public name of outpost.ssh, chosen to
     """ssh failed, not the command.
 
     Raised when ssh could not log in (the server is down, the address is wrong, the key was refused,
-    or it timed out), or when the connection broke before the command finished.
+    or it timed out), when the connection broke before the command finished, or when the command
+    did not finish within its timeout.
     It is raised even with raise_on_failure=False, because there is no Result to give back.
     """
 

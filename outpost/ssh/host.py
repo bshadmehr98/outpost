@@ -26,6 +26,11 @@ from outpost.ssh.permissions import permissions_in_words_from_stat, permissions_
 
 logger = logging.getLogger(__name__)
 
+# scp gives up after this long; the aim is that a hung copy ends some day, not a tight limit.
+SCP_BASE_SECONDS = 600
+SLOWEST_LINK_BYTES_PER_SECOND = 100_000  # put(): 1 GB gets about 3 hours
+GET_TIMEOUT_SECONDS = 6 * 3600  # get() does not know the size before the copy: a big Gitea backup, a slow link
+
 
 class Host:
     """One server, reached by its name in your ssh config. Nothing connects until you call a method;
@@ -62,7 +67,7 @@ class Host:
             The Result. Check result.ok to see if it worked.
 
         Raises:
-            Unreachable: ssh could not log in, or the connection broke.
+            Unreachable: ssh could not log in, the connection broke, or the script did not finish in time.
             CommandFailed: only with raise_on_failure=True, if the script failed.
         """
         # set -e: stop at the first failing command. -u: stop on an unset variable.
@@ -124,10 +129,11 @@ class Host:
 
         Raises:
             Unreachable: ssh could not log in, or the connection broke (in step 2).
-            CommandFailed: scp failed (step 1), or the move failed (step 2).
+            CommandFailed: scp failed or did not finish in time (step 1), or the move failed (step 2).
         """
         staged = f"{via}/outpost-{local.name}"
-        self._copy_with_scp(str(local), f"{self.alias}:{staged}", label=local.name)  # step 1
+        timeout = SCP_BASE_SECONDS + local.stat().st_size // SLOWEST_LINK_BYTES_PER_SECOND
+        self._copy_with_scp(str(local), f"{self.alias}:{staged}", label=local.name, timeout=timeout)  # step 1
         folder, staged, target = shlex.quote(str(Path(remote).parent)), shlex.quote(staged), shlex.quote(remote)
         move_into_place = all_of(  # step 2
             [
@@ -153,10 +159,11 @@ class Host:
             `local`.
 
         Raises:
-            CommandFailed: scp failed (the server is down, or the file is missing or not readable).
+            CommandFailed: scp failed (the server is down, or the file is missing or not readable), or
+                did not finish in GET_TIMEOUT_SECONDS.
         """
         local.parent.mkdir(parents=True, exist_ok=True)
-        self._copy_with_scp(f"{self.alias}:{remote}", str(local), label=remote)
+        self._copy_with_scp(f"{self.alias}:{remote}", str(local), label=remote, timeout=GET_TIMEOUT_SECONDS)
         logger.debug("[%s] got %s as %s: %s", self.alias, remote, local, permissions_in_words_of_local(local))
         return local
 
@@ -201,15 +208,23 @@ class Host:
             The command's Result, with the marker lines removed from stderr.
 
         Raises:
-            Unreachable: ssh could not log in, or the connection broke before the command finished.
+            Unreachable: ssh could not log in, the connection broke before the command finished, or
+                the command did not finish within timeout seconds.
         """
         started = time.monotonic()
-        completed = subprocess.run(
-            ["ssh", *ssh_options(self.connect_timeout, self.config_file), self.alias, wrap_with_markers(command)],
-            input=stdin,
-            capture_output=True,
-            timeout=timeout,
-        )
+        try:
+            completed = subprocess.run(
+                ["ssh", *ssh_options(self.connect_timeout, self.config_file), self.alias, wrap_with_markers(command)],
+                input=stdin,
+                capture_output=True,
+                timeout=timeout,
+            )
+        except subprocess.TimeoutExpired:
+            logger.debug("[%s] %s: timed out after %ds", self.alias, label, timeout)
+            raise Unreachable(
+                f"[{self.alias}] `{label}` did not finish within {timeout}s; the server may be overloaded or "
+                "the connection hung. Run it again, or log in and look."
+            ) from None
         seconds = time.monotonic() - started
         stdout, stderr = decode(completed.stdout), decode(completed.stderr)
 
@@ -235,20 +250,32 @@ class Host:
         logger.debug("[%s] %s: command exit %d (%.1fs)", self.alias, label, code, seconds)
         return Result(code, stdout, without_markers(stderr))
 
-    def _copy_with_scp(self, source: str, target: str, label: str) -> None:
+    def _copy_with_scp(self, source: str, target: str, label: str, timeout: int) -> None:
         """Copy a file with scp. The server side is written "alias:/path".
 
         scp can't use the markers, and exits with 1 both when the server is down and when the file
         is missing. We can't tell those apart, so every scp failure is a CommandFailed.
 
+        Args:
+            timeout: seconds before giving up on the copy.
+
         Raises:
-            CommandFailed: scp failed.
+            CommandFailed: scp failed, or did not finish within timeout seconds.
         """
         started = time.monotonic()
-        completed = subprocess.run(
-            ["scp", *ssh_options(self.connect_timeout, self.config_file), "-q", source, target],  # -q: no progress bar
-            capture_output=True,
-        )
+        try:
+            completed = subprocess.run(
+                ["scp", *ssh_options(self.connect_timeout, self.config_file), "-q", source, target],  # -q: no progress
+                capture_output=True,
+                timeout=timeout,
+            )
+        except subprocess.TimeoutExpired:
+            logger.debug("[%s] scp %s: timed out after %ds", self.alias, label, timeout)
+            raise CommandFailed(
+                f"[{self.alias}] scp {label} did not finish within {timeout}s; the connection may have hung. "
+                "Run it again.",
+                Result(-1, "", "timed out"),
+            ) from None
         logger.debug(
             "[%s] scp %s: scp exit %d (%.1fs)", self.alias, label, completed.returncode, time.monotonic() - started
         )
