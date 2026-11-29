@@ -13,8 +13,8 @@ outpost-egress status            sealed | partly sealed | open
 ```
 
 `status` says `sealed` only when every hook below is in place, in both tables, for IPv4 and (when
-`ip6tables` exists) IPv6, and IPv6 is not left open. `open` means no IPv4 `OUTPUT` hook; anything
-in between is `partly sealed`, which the report and the dashboard count as not sealed.
+`ip6tables` exists) IPv6, and IPv6 is not left open. `open` means no hook is left at all, in either
+table, for either protocol; anything in between is `partly sealed`, which the report and the dashboard count as not sealed.
 
 Every `seal` and `open` appends a line to `/var/log/outpost-egress.log` with the time, the user,
 the action and the reason. `status` writes nothing.

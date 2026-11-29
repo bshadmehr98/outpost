@@ -377,3 +377,22 @@ Why: a reader who wants to run Outpost, one who wants to learn from it, and one 
 it look for different things. Keeping the design out of `docs/` also keeps the published site
 about use. Links to the old paths are changed with the move (rule 12 of AGENTS.md: no aliases), so
 there are no redirect pages.
+
+### D-002: `outpost-egress status` says `open` only when no hook is left
+
+Date: 2026-11-29. Follows [0004](changes/0004-seal-at-boot-and-ipv6.md).
+
+0004 made `status` say `sealed` only when every hook is in place, but it still decided `open` from the
+IPv4 `OUTPUT` hooks alone, so a server with only an IPv6 hook, or only a `FORWARD` or `DOCKER-USER`
+hook, left behind (by a crash half way through `open`, or a hand edit) read `open`. Now `status` says
+`open` only when no hook of the seal is left in either table for either protocol (`hooked_anywhere`
+in the script), and `partly sealed` for anything between that and `sealed`.
+
+Why: `open` is what `outpost-egress open` leaves, and a reader of the report takes it as "the seal is
+off, on purpose". A server with some rules left is in neither state, and says so. Test:
+`tests/test_egress.py::test_status_is_open_only_when_no_hook_is_left`. Servers get the new script on
+their next `outpost gitea setup`, `outpost infra setup` or `outpost proxy setup`.
+
+The same change lists every action in `outpost --help` (`gitea info`, `infra list`, `demo status`, and
+`egress T seal|open|status`), and `tests/test_cli.py::test_the_help_overview_names_every_action`
+keeps it so.

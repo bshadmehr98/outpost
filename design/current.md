@@ -556,7 +556,8 @@ Reference: [docs/architecture/egress.md](../docs/architecture/egress.md). Code:
 - `open` removes every hook; the chains stay, inert.
 - `status` prints `sealed` when, for `iptables` and (when present) `ip6tables`, `OUTPUT` (to the
   chain, or to `OUTPOST-OUT`) and `FORWARD` jump to it in both `filter` and `security`, and IPv6 is
-  not left open as above; `open` when no IPv4 `OUTPUT` hook is there; else `partly sealed`.
+  not left open as above; `open` when no hook is left in either table for either protocol (`OUTPUT`,
+  `FORWARD`, `DOCKER-USER`); else `partly sealed`.
 - `seal` and `open` append `<date -Is> <SUDO_USER or root> seal|open <reason>` to
   `/var/log/outpost-egress.log`. Outpost passes the reason as one quoted argument.
 
