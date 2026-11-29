@@ -373,7 +373,60 @@ def test_k3s_server_and_agent():
     assert s2.ran("--resolv-conf /etc/outpost/resolv.conf --disable traefik'")
     assert server.ran("k3s-airgap-images-amd64.tar.gz")
     assert agent.ran("K3S_URL=https://10.0.0.31:6443 K3S_TOKEN=K10abc::server:xyz")
-    assert agent.ran("INSTALL_K3S_EXEC='agent --resolv-conf /etc/outpost/resolv.conf'")
+    assert agent.ran("INSTALL_K3S_EXEC='agent --node-ip 10.0.0.32 --resolv-conf /etc/outpost/resolv.conf'")
+    assert agent.files[k3s.INSTALL_EXEC_PATH] == "agent --node-ip 10.0.0.32 --resolv-conf /etc/outpost/resolv.conf\n"
+
+
+K3S_PINNED = (r"k3s --version", f"k3s version {versions.K3S} (1234abcd)")
+
+
+def _installed_with(host: FakeHost) -> tuple[str, str]:
+    """A response: the node answers that k3s was last installed with what Outpost wrote there."""
+    return (r"cat /etc/rancher/k3s/outpost-install-exec", host.files[k3s.INSTALL_EXEC_PATH])
+
+
+def test_k3s_second_run_restarts_nothing_and_a_new_gitea_name_restarts_k3s():
+    """registries.yaml is written on every setup; k3s restarts only when it changed."""
+    quiet = lambda *_: None  # noqa: E731
+    server = FakeHost("k1", facts={"ip": "10.0.0.31"}, responses=[(r"api/v1/version", "ok"), (r"node-token", "T")])
+    k3s.setup(CTX, [server], log=quiet)
+    assert server.ran("sh /tmp/k3s-install.sh")
+    server.responses[:0] = [K3S_PINNED, _installed_with(server)]
+    server.scripts.clear()
+    k3s.setup(CTX, [server], log=quiet)
+    assert not server.ran("k3s-install.sh") and not server.ran("systemctl restart k3s")
+    renamed = NodeContext(gitea=GiteaEndpoint("gitea.lab", "10.0.0.5", "pkgs"), ca_pem="CA", arch="amd64")
+    server.scripts.clear()
+    k3s.setup(renamed, [server], log=quiet)
+    assert '"gitea.lab"' in server.files[k3s.REGISTRIES_PATH]
+    assert server.ran("systemctl restart k3s") and not server.ran("k3s-install.sh")
+
+
+def test_k3s_runs_the_installer_again_when_its_command_line_changed():
+    """An agent set up by an older Outpost has no --node-ip and no record of its command line: the
+    installer runs once more, with --node-ip; the server, installed with the same line, is left alone."""
+    quiet = lambda *_: None  # noqa: E731
+    server_exec = "server --node-ip 10.0.0.31 --resolv-conf /etc/outpost/resolv.conf\n"
+    server = FakeHost(
+        "k1",
+        facts={"ip": "10.0.0.31"},
+        responses=[
+            (r"api/v1/version", "ok"),
+            (r"node-token", "T"),
+            K3S_PINNED,
+            (r"cat /etc/rancher/k3s/outpost-install-exec", server_exec),
+        ],
+    )
+    server.files[k3s.REGISTRIES_PATH] = k3s.registries_yaml(CTX)
+    agent = FakeHost("k2", facts={"ip": "10.0.0.32"}, responses=[(r"api/v1/version", "ok"), K3S_PINNED])
+    agent.files[k3s.REGISTRIES_PATH] = k3s.registries_yaml(CTX)
+    k3s.setup(CTX, [server, agent], log=quiet)
+    assert not server.ran("k3s-install.sh") and not server.ran("systemctl restart k3s")
+    assert agent.ran("INSTALL_K3S_EXEC='agent --node-ip 10.0.0.32 --resolv-conf /etc/outpost/resolv.conf'")
+    agent.responses.insert(0, _installed_with(agent))
+    agent.scripts.clear()
+    k3s.setup(CTX, [server, agent], log=quiet)
+    assert not agent.ran("k3s-install.sh") and not agent.ran("systemctl restart k3s-agent")
 
 
 def test_verify_script_and_parse():
