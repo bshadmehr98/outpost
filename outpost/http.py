@@ -285,7 +285,13 @@ class Http:
             return Response(e.code, dict(e.headers), e.read())
 
     def _build_request(self, method: str, url: str, data, headers: dict | None) -> urllib.request.Request:
-        request = urllib.request.Request(url, data=data, method=method, headers=self._headers(headers))
+        headers = self._headers(headers)
+        authorization = headers.pop("Authorization", None)
+        request = urllib.request.Request(url, data=data, method=method, headers=headers)
+        if authorization:
+            # Unredirected: the credentials are for this server only, never for where a redirect points (a
+            # registry sends blobs on to S3 or a CDN, and S3 refuses a signed URL that also has a token).
+            request.add_unredirected_header("Authorization", authorization)
         if self.host_header:
             request.add_unredirected_header("Host", self.host_header)
         return request

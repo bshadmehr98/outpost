@@ -116,3 +116,49 @@ def test_mirrors_go_through_the_laptops_proxy(laptop_proxy):
     """fetch behind a corporate proxy: requests to mirrors go to the proxy the laptop names."""
     assert Http().get("http://mirror.example/simple/", ok=(200,)).text == "ok"
     assert laptop_proxy == ["http://mirror.example/simple/"]
+
+
+def start_header_server(redirect_to: str | None = None) -> tuple[str, list[str | None], HTTPServer]:
+    """A server that notes the Authorization header of each GET; with redirect_to, it answers 307 there."""
+    seen: list[str | None] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):  # noqa: N802  the name http.server calls
+            seen.append(self.headers.get("Authorization"))
+            if redirect_to:
+                self.send_response(307)
+                self.send_header("Location", redirect_to + self.path)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"ok")
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return f"http://127.0.0.1:{server.server_port}", seen, server
+
+
+@pytest.mark.parametrize("how", ["get", "download"])
+def test_the_token_is_not_sent_on_to_where_a_redirect_points(tmp_path, how):
+    """A registry redirects a blob to its storage (S3, a CDN): the token is for the registry only. S3 refuses
+    a request that carries both a signed URL and an Authorization header ("Only one auth mechanism allowed")."""
+    storage, at_storage, storage_server = start_header_server()
+    registry, at_registry, registry_server = start_header_server(redirect_to=storage)
+    try:
+        http = Http(registry)
+        http.bearer = "registry-token"
+        if how == "get":
+            assert http.get("/v2/x/blobs/sha256:abc", ok=(200,)).body == b"ok"
+        else:
+            http.download("/v2/x/blobs/sha256:abc", tmp_path / "blob", quiet=True)
+        assert at_registry == ["Bearer registry-token"]
+        assert at_storage == [None]
+    finally:
+        storage_server.shutdown()
+        registry_server.shutdown()
