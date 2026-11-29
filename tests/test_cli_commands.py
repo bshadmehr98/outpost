@@ -2,6 +2,7 @@
 
 import logging
 import re
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -60,18 +61,53 @@ def test_gitea_backup_goes_to_the_workspace_backups_by_default(workspace_dir, tm
     assert Path(gitea_server.gets[0][1]).parent.resolve() == expected.resolve()
 
 
-def test_upload_warns_when_it_cannot_check_the_signature(workspace_dir, capsys):
+def test_upload_of_the_own_box_goes_on_unsigned(workspace_dir, capsys):
+    """box/ was fetched on this laptop and never left it: no signature is needed."""
     workspace = Workspace(workspace_dir)
     workspace.box_dir.mkdir()
-    assert main(["--dir", str(workspace_dir), "upload"]) == 1  # Gitea is not set up; the warning comes first
-    assert "warning: the box is not signed" in capsys.readouterr().out
-    (workspace.box_dir / "manifest.sig").write_bytes(b"sig")
+    for argv in (["upload"], ["upload", str(workspace.box_dir)]):
+        assert main(["--dir", str(workspace_dir), *argv]) == 1  # Gitea is not set up; the signature comes first
+        captured = capsys.readouterr()
+        assert "is this workspace's own and not signed" in captured.out and "gitea setup" in captured.err
+    workspace.write_state(STATE_GITEA, {"ip": "10.0.0.5"})  # still no token: fails after the signature
     assert main(["--dir", str(workspace_dir), "upload"]) == 1
-    captured = capsys.readouterr()
-    assert "warning: cannot check the box's signature: pki/box.pub is missing" in captured.out
-    assert "gitea setup" in captured.err
-    workspace.write_state(STATE_GITEA, {"ip": "10.0.0.5"})  # still no token: fails after the warning
-    assert main(["--dir", str(workspace_dir), "upload"]) == 1
+
+
+def _box_from_elsewhere(tmp_path: Path, signed: bool) -> Path:
+    box = tmp_path / "usb" / "box"
+    box.mkdir(parents=True)
+    (box / "manifest.json").write_text('{"items": []}')
+    if signed:
+        (box / "manifest.sig").write_bytes(b"sig")
+    return box
+
+
+def test_upload_refuses_an_unsigned_box_from_elsewhere(workspace_dir, tmp_path, capsys):
+    box = _box_from_elsewhere(tmp_path, signed=False)
+    archive = tmp_path / "box-manifest-2026-11-29.tar.xz"
+    with tarfile.open(archive, "w:xz") as tar:
+        tar.add(box / "manifest.json", arcname="manifest.json")
+    for source in (box, archive):
+        assert main(["--dir", str(workspace_dir), "upload", str(source)]) == 1
+        err = capsys.readouterr().err
+        assert "is not signed" in err and "outpost pack" in err and "--allow-unsigned" in err
+        assert "gitea setup" not in err  # it stopped before anything else
+
+
+def test_upload_refuses_a_box_it_cannot_check(workspace_dir, tmp_path, capsys):
+    box = _box_from_elsewhere(tmp_path, signed=True)
+    assert main(["--dir", str(workspace_dir), "upload", str(box)]) == 1
+    err = capsys.readouterr().err
+    assert "pki/box.pub is missing" in err and "--allow-unsigned" in err
+
+
+def test_allow_unsigned_uploads_with_a_warning(workspace_dir, tmp_path, capsys):
+    for signed in (False, True):
+        box = _box_from_elsewhere(tmp_path / str(signed), signed=signed)
+        assert main(["--dir", str(workspace_dir), "upload", "--allow-unsigned", str(box)]) == 1
+        captured = capsys.readouterr()
+        assert "warning:" in captured.out and "--allow-unsigned" in captured.out
+        assert "gitea setup" in captured.err  # it went on, to the next step
 
 
 @pytest.fixture

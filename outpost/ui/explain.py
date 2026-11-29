@@ -87,6 +87,16 @@ FAILURES = [
         "The box was changed after it was packed, or packed with another key. Fetch and pack again, or get the matching pki/box.pub.",
     ),
     (
+        r"not in the manifest: ",
+        "The box holds files its manifest does not list.",
+        "Something added files to box/ after the fetch. Fetch again (it writes a new manifest), or remove the files named above.",
+    ),
+    (
+        r"did not finish within \d+s",
+        "A command on a server did not finish in time.",
+        "The server may be overloaded or the connection hung. Log in and look (`uptime`, `journalctl -n 50`), then run the step again.",
+    ),
+    (
         r"HTTP 401 from .*(api|v2)",
         "Gitea rejected the API token.",
         "Run Gitea setup again: it notices a token this Gitea does not know and makes a new one.",

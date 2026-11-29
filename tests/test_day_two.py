@@ -260,6 +260,10 @@ def test_explain_knows_the_common_failures():
         == "A node cannot reach Gitea."
     )
     assert explained("pip: No matching distribution found for flassk==1")["title"].startswith("A Python package")
+    assert explained("error: The box does not match its manifest:\n  not in the manifest: pypi/x.whl")["title"] == (
+        "The box holds files its manifest does not list."
+    )
+    assert "did not finish in time" in explained("error: [dev-1] `true` did not finish within 600s; ...")["title"]
     assert explain.explain("everything fine") is None
     assert explained("error: something odd")["title"] == "The command stopped with an error."
 
