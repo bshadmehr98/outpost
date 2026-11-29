@@ -1,5 +1,6 @@
 """The command table in outpost/cli, the backup folder default, and upload's signature warnings."""
 
+import logging
 import re
 from pathlib import Path
 
@@ -71,3 +72,34 @@ def test_upload_warns_when_it_cannot_check_the_signature(workspace_dir, capsys):
     assert "gitea setup" in captured.err
     workspace.write_state(STATE_GITEA, {"ip": "10.0.0.5"})  # still no token: fails after the warning
     assert main(["--dir", str(workspace_dir), "upload"]) == 1
+
+
+@pytest.fixture
+def outpost_logger():
+    """The `outpost` logger, put back as it was after the test (main() may add a handler to it)."""
+    logger = logging.getLogger("outpost")
+    handlers, level = list(logger.handlers), logger.level
+    yield logger
+    logger.handlers, logger.level = handlers, level
+
+
+@pytest.mark.parametrize("turn_on", [["--debug"], "OUTPOST_DEBUG"])
+def test_debug_flag_and_variable_show_the_debug_logs(workspace_dir, monkeypatch, capsys, outpost_logger, turn_on):
+    argv = ["--dir", str(workspace_dir), "needs"]
+    if turn_on == "OUTPOST_DEBUG":
+        monkeypatch.setenv("OUTPOST_DEBUG", "1")
+    else:
+        argv = turn_on + argv
+    assert main(argv) == 0
+    logging.getLogger("outpost.ssh.host").debug("[%s] %s: command exit %d", "dev-1", "true", 0)
+    line = capsys.readouterr().err.strip().splitlines()[-1]
+    assert re.fullmatch(r"\d\d:\d\d:\d\d outpost\.ssh\.host \[dev-1\] true: command exit 0", line)
+    assert main(argv) == 0
+    assert len(outpost_logger.handlers) == 1  # a second run adds no second handler
+
+
+def test_without_debug_no_debug_line_is_shown(workspace_dir, capsys, outpost_logger, monkeypatch):
+    monkeypatch.delenv("OUTPOST_DEBUG", raising=False)
+    assert main(["--dir", str(workspace_dir), "needs"]) == 0
+    logging.getLogger("outpost.ssh.host").debug("hidden")
+    assert "hidden" not in capsys.readouterr().err
