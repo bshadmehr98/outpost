@@ -73,6 +73,7 @@ PREVIOUS_GITEA = os.environ.get("OUTPOST_PREVIOUS_GITEA", "28.1.0")
 def test_2a_install_the_previous_gitea(rig, monkeypatch):
     """Install the release before the pinned one first, so test_2 is a real upgrade with data in it."""
     from outpost import versions
+    from outpost.box import write_manifest
     from outpost.http import Http
 
     binary = rig / "box" / "files" / "gitea" / PREVIOUS_GITEA / "gitea"
@@ -83,6 +84,8 @@ def test_2a_install_the_previous_gitea(rig, monkeypatch):
             )
         except Exception as e:  # no such release, or no internet: the upgrade part is skipped, the rest still runs
             pytest.skip(f"could not download Gitea {PREVIOUS_GITEA}: {e}")
+    # The older binary is now in the box: list it in the manifest, or upload refuses the box (unlisted file).
+    write_manifest(rig / "box")
     monkeypatch.setattr(versions, "GITEA", PREVIOUS_GITEA)
     assert main(["--dir", str(rig), "gitea", "setup"]) == 0
     assert PREVIOUS_GITEA in ssh("lab-gitea", "/usr/local/bin/gitea --version").stdout
