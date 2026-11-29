@@ -214,11 +214,27 @@ def test_docker_install_restarts_the_daemon_on_a_version_change():
     from outpost.infra.context import NodeContext
 
     ctx = NodeContext(gitea=GiteaEndpoint("gitea.internal", "10.0.0.5", "pkgs"), ca_pem="CA", arch="amd64")
-    host = FakeHost(responses=[(r"docker --version", "Docker version 29.0.0, build x")])
+    host = FakeHost(responses=[(r"docker --version", "client=Docker version 29.0.0, build x\ndaemon=29.0.0")])
     node.install_docker(host, ctx, log=lambda *_: None)
     assert any("systemctl restart docker" in s for s in host.scripts) and not any(
         "enable --now docker" in s for s in host.scripts
     )
+
+
+def test_docker_install_restarts_a_daemon_that_runs_other_binaries():
+    """The binaries were at the pinned version, the daemon still ran the old ones (replaced without a
+    restart): install_docker read `docker --version`, the client, said "already installed" and left it."""
+    from outpost.endpoints import GiteaEndpoint
+    from outpost.infra import node
+    from outpost.infra.context import NodeContext
+
+    ctx = NodeContext(gitea=GiteaEndpoint("gitea.internal", "10.0.0.5", "pkgs"), ca_pem="CA", arch="amd64")
+    for daemon in ("29.0.0", ""):  # an old daemon, or none answering
+        answer = f"client=Docker version {versions.DOCKER}, build x\ndaemon={daemon}"
+        host = FakeHost(responses=[(r"docker --version", answer)])
+        node.install_docker(host, ctx, log=lambda *_: None)
+        assert host.ran("systemctl restart docker") and not host.ran("docker.tgz"), daemon
+        assert "ExecStart=/usr/local/bin/dockerd" in host.files["/etc/systemd/system/docker.service"]
 
 
 # -- host facts -------------------------------------------------------------------
@@ -234,6 +250,27 @@ def test_inspect_parses_facts_services_and_workloads():
     assert hosts.version_drift(data) == []
     data["installed"]["docker"] = "29.0.0"
     assert hosts.version_drift(data) == [f"docker 29.0.0 (pinned {versions.DOCKER})"]
+
+
+def test_facts_read_dockers_daemon_and_a_silent_daemon_is_drift():
+    """The facts read `docker --version`, the client: new binaries over a daemon still running the old
+    ones showed no drift."""
+    assert "docker=$(v=$(docker info --format '{{.ServerVersion}}'" in hosts.FACTS_SCRIPT
+    data = hosts.inspect_server(
+        FakeHost(
+            responses=[(r"egress_boot", HOST_FACTS.replace("docker=29.9.2", "docker=29.0.0\ndocker_client=29.9.2"))]
+        )
+    )
+    assert data["installed"]["docker"] == "29.0.0" and data["docker_client"] == "29.9.2"
+    assert hosts.version_drift(data) == [f"docker 29.0.0 (pinned {versions.DOCKER})"]
+    data = hosts.inspect_server(
+        FakeHost(responses=[(r"egress_boot", HOST_FACTS.replace("docker=29.9.2", "docker=\ndocker_client=29.9.2"))])
+    )
+    assert hosts.version_drift(data) == ["docker daemon not answering (client 29.9.2)"]
+    gitea_server = hosts.inspect_server(
+        FakeHost(responses=[(r"egress_boot", HOST_FACTS.replace("docker=29.9.2", "docker=\ndocker_client="))])
+    )
+    assert hosts.version_drift(gitea_server) == []  # no Docker at all is not drift
 
 
 def test_inspect_reports_an_unreachable_host_and_refresh_caches(workspace_dir):

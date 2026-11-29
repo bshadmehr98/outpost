@@ -294,10 +294,13 @@ def test_compose_setup_configures_node_then_installs_docker_from_gitea():
 
 def test_compose_setup_skips_installed_docker():
     host = FakeHost(
-        responses=[(r"api/v1/version", "ok"), (r"docker --version", f"Docker version {versions.DOCKER}, build x")]
+        responses=[
+            (r"api/v1/version", "ok"),
+            (r"docker --version", f"client=Docker version {versions.DOCKER}, build x\ndaemon={versions.DOCKER}"),
+        ]
     )
     compose.setup(CTX, [host])
-    assert not host.ran("docker.tgz")
+    assert not host.ran("docker.tgz") and not host.ran("systemctl restart docker")
 
 
 def test_unreachable_gitea_is_a_clear_error():

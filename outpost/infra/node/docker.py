@@ -50,14 +50,30 @@ WAIT_FOR_DOCKER = (
 )
 
 
+# the client's version line, and the version the daemon runs (empty when it does not answer)
+DOCKER_VERSIONS = (
+    'echo "client=$(docker --version 2>/dev/null || true)"\n'
+    'echo "daemon=$(v=$(docker info --format \'{{.ServerVersion}}\' 2>/dev/null) && echo "$v")"'
+)
+
+
 def install_docker(host: Host, ctx: NodeContext, log=print) -> None:
     """Install Docker at the pinned version (replacing another version), then the plugins, and wait
-    until the daemon answers."""
-    installed = host.run("docker --version 2>/dev/null || true", raise_on_failure=True).stdout
-    if versions.DOCKER in installed:
-        log(f"  [{host.alias}] docker {versions.DOCKER} already installed")
+    until the daemon answers.
+
+    The binaries decide whether to install, the daemon whether to restart: binaries replaced without
+    a restart leave the old daemon running, and `docker --version` (the client) looks right.
+    """
+    client, daemon = _docker_versions(host)
+    if versions.DOCKER not in client:
+        _install_docker_binaries(host, ctx, client, log)
+    elif daemon != versions.DOCKER:
+        log(
+            f"  [{host.alias}] docker {versions.DOCKER} installed, the daemon runs {daemon or 'nothing'}; restarting it"
+        )
+        _restart_docker(host)
     else:
-        _install_docker_binaries(host, ctx, installed.strip(), log)
+        log(f"  [{host.alias}] docker {versions.DOCKER} already installed")
     host.run(_install_plugins_and_wait(ctx), raise_on_failure=True)
     log(f"  [{host.alias}] docker ready, compose {versions.COMPOSE}, buildx {versions.BUILDX}")
 
@@ -79,6 +95,17 @@ def _install_docker_binaries(host: Host, ctx: NodeContext, replacing: str, log) 
         log(f"  [{host.alias}] replacing {replacing}; running containers restart with the daemon")
     url = ctx.gitea.generic("docker", versions.DOCKER, f"docker-{versions.DOCKER}.tgz")
     host.run(f"{download_from_gitea(url, '/tmp/docker.tgz')}\n{UNPACK_DOCKER}", raise_on_failure=True)
+    _restart_docker(host)
+
+
+def _docker_versions(host: Host) -> tuple[str, str]:
+    """(the client's `docker --version` line, the daemon's version); each empty when there is none."""
+    lines = host.run(DOCKER_VERSIONS, raise_on_failure=True).stdout.splitlines()
+    found = dict(line.split("=", 1) for line in lines if "=" in line)
+    return found.get("client", "").strip(), found.get("daemon", "").strip()
+
+
+def _restart_docker(host: Host) -> None:
     host.write(DOCKER_UNIT_PATH, DOCKER_UNIT)
     host.run(RESTART_DOCKER, raise_on_failure=True)
 
