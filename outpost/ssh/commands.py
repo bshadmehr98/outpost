@@ -23,6 +23,25 @@ def first_of(tries: list[str]) -> str:
 
 # -- files ------------------------------------------------------------------------------
 
+CHANGED = "changed"
+UNCHANGED = "unchanged"
+
+
+def replace_with_stdin_if_different(file: str) -> str:
+    """A command that saves stdin into file only when it differs from what the file holds, and
+    prints CHANGED or UNCHANGED. A missing file counts as different.
+
+    stdin goes to a temporary file first (`mktemp` makes it mode 600), so the two can be compared by
+    their sha256 sums. `cat "$new" > file` writes into the existing file instead of moving a new one
+    over it, so the file keeps its inode: a file bind-mounted into a container still works.
+    """
+    same_content = f'[ -f {file} ] && [ "$(sha256sum < "$new")" = "$(sha256sum < {file})" ]'
+    return (
+        'new=$(mktemp) && cat > "$new" && '
+        f'{{ if {same_content}; then echo {UNCHANGED}; else cat "$new" > {file} && echo {CHANGED}; fi; }} && '
+        'rm -f "$new"'
+    )
+
 
 def print_owner_and_permissions(file: str) -> str:
     """A command that prints a file's owner, group and permissions, such as "root root 644".

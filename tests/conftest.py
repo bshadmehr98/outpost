@@ -53,8 +53,11 @@ class FakeHost(Host):
                 return Result(0, stdout, "")
         return Result(0, "", "")
 
-    def write(self, path: str, content: str | bytes, mode: str = "0644") -> None:
-        self.files[path] = content if isinstance(content, str) else content.decode()
+    def write(self, path: str, content: str | bytes, mode: str = "0644") -> bool:
+        text = content if isinstance(content, str) else content.decode()
+        changed = self.files.get(path) != text
+        self.files[path] = text
+        return changed
 
     def put(self, local: Path, remote: str, mode: str = "0644", via: str = "/tmp") -> None:
         self.puts.append((str(local), remote))

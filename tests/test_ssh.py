@@ -26,3 +26,22 @@ def test_address_on_default_route_is_the_word_after_src(tmp_path, route):
         check=True,
     )
     assert printed.stdout == "10.0.0.5\n"
+
+
+def test_a_write_replaces_the_file_only_when_its_content_differs(tmp_path):
+    """Host.write's script answers "changed" for a new or different file and "unchanged" for the same
+    content, so a step can restart a service only when its config changed."""
+    from outpost.ssh.commands import replace_with_stdin_if_different
+
+    file = tmp_path / "daemon.json"
+
+    def write(content: str) -> str:
+        script = replace_with_stdin_if_different(str(file))
+        return subprocess.run(["bash", "-c", script], input=content, capture_output=True, text=True, check=True).stdout
+
+    assert write('{"dns": ["10.0.0.11"]}\n') == "changed\n" and file.read_text() == '{"dns": ["10.0.0.11"]}\n'
+    inode = file.stat().st_ino
+    assert write('{"dns": ["10.0.0.11"]}\n') == "unchanged\n"
+    assert write('{"dns": ["10.0.0.12"]}\n') == "changed\n" and file.read_text() == '{"dns": ["10.0.0.12"]}\n'
+    assert file.stat().st_ino == inode  # written in place: a bind-mounted file keeps working
+    assert list(tmp_path.iterdir()) == [file]
