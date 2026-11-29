@@ -94,4 +94,10 @@ If your laptop sits behind a blocked network, `mirrors.yml` changes where fetch 
 for each registry, while uploads to Gitea keep the normal names. See
 [mirrors and releases](../reference/distribution.md).
 
+Behind a corporate proxy, set `HTTPS_PROXY` (and `HTTP_PROXY`, `NO_PROXY`) on the laptop as usual:
+fetch's downloads of files, images, npm and PyPI packages go through it. apt, apk and rpm packages
+are fetched in a `docker run` container, which gets a proxy only from Docker's own client settings
+(`proxies` in `~/.docker/config.json`). Outpost's calls to Gitea go through the ssh tunnel on
+127.0.0.1 and never use the proxy, so `NO_PROXY` does not need to name it.
+
 Next: [Install Gitea](05-gitea.md)

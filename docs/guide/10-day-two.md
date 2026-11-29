@@ -16,11 +16,13 @@ flowchart LR
 - **A moment of internet on a server.** `outpost egress <target> open --reason "..."`, then
   `seal`. Every flip is in the server's log.
 - **Bumping Docker, k3s, Gitea or CoreDNS.** Comes with a new Outpost release: fetch, upload,
-  `gitea setup` (which backs Gitea up before it upgrades it), `infra setup` again; each step only acts where
-  something changed, and `outpost hosts` shows what is at which version.
+  `gitea setup` (which backs Gitea up before it upgrades it, and never downgrades a newer Gitea),
+  `infra setup` again; each step only acts where something changed, and `outpost hosts` shows what
+  is at which version.
 - **New nodes.** Add them to `servers.yml`, run `infra setup <name>` again.
 - **A backup.** `outpost gitea backup` after each upload; the archive lands in `backups/`.
-  `outpost gitea restore <archive>` puts it back.
+  `outpost gitea restore <archive>` puts it back; it checks the archive first, and if anything
+  fails after Gitea stopped, the data from before goes back and Gitea starts on it.
 - **Security updates.** List the packages in `needs/os-updates.yml` (there is an example next
   to it), fetch, upload, `outpost infra upgrade <name>`. The nodes stay sealed throughout.
 - **Evidence.** `outpost report` writes one HTML page with every table and date, for whoever

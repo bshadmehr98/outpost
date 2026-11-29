@@ -170,7 +170,9 @@ with trusted TLS` (with `--cacert`), `system trust store has the CA` (without it
 gitea` (and no `extra-index-url`), `npm points at gitea`, `package sources are gitea only`, `node
 dns for containers running`, `package index updates offline`, `egress sealed`, `public internet
 rejected`, `egress seal survives reboot`, `routed traffic sealed too (containers, pods)`, `egress
-script is the current one`, `coredns at pinned version` and `pip.conf unchanged`.
+script is the current one`, `egress seal starts before the network`, `ipv6 sealed too` (the IPv6
+hooks are in, or, without `ip6tables`, IPv6 is off), `coredns at pinned version` and `pip.conf
+unchanged`.
 
 Two verifications, `package sources are gitea only` and `package index updates offline`,
 pick their command on the node from `/etc/os-release` (`apt-get update`, `apk update` or

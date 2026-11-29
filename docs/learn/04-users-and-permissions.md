@@ -276,9 +276,28 @@ command line is visible to every user on the node (`ps`), a process's variables 
 runner runs as root, so here "the process's own user" and root are the same. Chapter
 [02](02-shell-scripts.md) showed the here-documents that do the same for curl.
 
-On the laptop, `write_secret` in [`workspace.py`](../../outpost/workspace.py) gives each secret it
-writes mode 600, with `os.chmod(path, 0o600)`, and [`pki.py`](../../outpost/pki.py) does the same for
-the CA's private key.
+On the laptop, `write_secret` in [`workspace.py`](../../outpost/workspace.py) makes each secret 600
+*before* the value goes in:
+
+```python
+        file = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # a new file is 600 from the start
+        try:
+            os.fchmod(file, 0o600)  # a file that was there may be more open
+            os.write(file, (value.strip() + "\n").encode())
+        finally:
+            os.close(file)
+```
+
+The mode given to `os.open` is used only when the file is new (and the umask can only take bits away
+from it); `fchmod` covers a file that was already there. Writing first and `chmod`ing after, as the
+first version did, leaves the token readable for a moment. [`pki.py`](../../outpost/pki.py) sets 600 on
+the CA's private key; openssl already creates it that way.
+
+On a server, `Host.write` does the same with the shell: `umask 077` before `cat > file`, so a new file
+is 600 until its `chmod` opens it to the mode asked for. And `Host.put` gives the file to root
+(`chown root:root`) and its mode while it is still in a private folder, so it appears at its place
+already owned by root; the next section of [chapter 01](01-ssh.md#put-a-private-folder-scp-then-root) shows
+why scp makes that necessary.
 
 ### Two places where the group *is* the power
 
@@ -387,21 +406,23 @@ privilege down, not to pretend to remove it.
 
 ## Exercises
 
-1. **Is `put` really "owned by root"?** `Host.put`'s docstring in [`ssh/host.py`](../../outpost/ssh/host.py)
-   says the file is "owned by root". But scp writes the file as the login user, and `mv` keeps a
-   file's owner. Make a `Host` that logs in as the sudo user `ada` from chapter [01](01-ssh.md)'s
-   "Try it" (a second ssh config file with `User ada`), `put` a file, and look at its owner on the
-   server. If it is `ada`, add `chown root:root` to `move_into_place`. `FakeHost` in
-   [`tests/conftest.py`](../../tests/conftest.py) replaces `put` entirely, so think about which test
-   could catch this; the lab logs in as root, so the integration tests never would.
+1. **Who owns what `put` installs?** `Host.put` in [`ssh/host.py`](../../outpost/ssh/host.py) once
+   left files owned by the ssh user: scp writes as that user and `mv` keeps a file's owner. Read how
+   it was found and fixed in [design/changes/0005](../../design/changes/0005-secrets-and-file-modes.md),
+   then make a `Host` that logs in as the sudo user `ada` from chapter [01](01-ssh.md)'s "Try it" (a
+   second ssh config file with `User ada`), `put` a file into `/usr/local/bin`, and check with
+   `stat -c '%U %G %a'` that it is `root root 755`. Why could the lab's integration tests never catch
+   the old bug? (Hint: who does the lab log in as?) `LocalHost` in
+   [`tests/test_ssh.py`](../../tests/test_ssh.py) is how a unit test catches it.
 2. **Read the bits.** Extend `permissions_in_words` in [`ssh/permissions.py`](../../outpost/ssh/permissions.py)
    to say "(setuid)" when bit `0o4000` is set, and write a test for `0o4755` and `0o0644` in
    [`tests/test_ssh.py`](../../tests/test_ssh.py).
-3. **A window for secrets.** `Host.write` saves the content in a `mktemp` file (mode 600), then runs
-   `cat "$new" > file` and then `chmod`. For a new file, what mode does `file` have between the last
-   two commands (think of the umask)? Does that matter for
-   `~/.docker/config.json`, written with `mode="0600"`? Propose an order of commands with no window
-   (hint: `umask 077` in the same `bash -c`).
+3. **A window for secrets.** `Host.write` runs `umask 077` first, saves the content in a `mktemp`
+   file, copies it over the file with `cat "$new" > file` when it differs, and runs `chmod` last. What
+   mode would a new file have between that `cat` and `chmod` without the `umask` (think of the usual
+   umask, 022)? Read `test_write_never_creates_the_file_more_open_than_600` in
+   [`tests/test_ssh.py`](../../tests/test_ssh.py): how does its fake `cat` see the file's mode at the
+   moment the content arrives? Remove the `umask` line and run the test.
 4. **Drop a capability.** On a lab Gitea, add a drop-in that empties the bounding set
    (`mkdir -p /etc/systemd/system/gitea.service.d` and a `.conf` file with `[Service]` and
    `CapabilityBoundingSet=`), then `systemctl daemon-reload && systemctl restart gitea`. Read the

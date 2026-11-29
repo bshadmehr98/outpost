@@ -384,19 +384,27 @@ The one thing that this setting does not prove is which program on the Gitea ser
 
 ### rotate_ca.py: a new CA, pushed everywhere
 
-[`rotate_ca.py`](../../outpost/rotate_ca.py) is three steps:
+[`rotate_ca.py`](../../outpost/rotate_ca.py) is three steps, four when the egress proxy was set
+up:
 
 1. `_archive_old_ca` moves `ca.crt`, `gitea.crt`, `ca.key` and `gitea.key` to
    `pki/archive/<stamp>/` and `secrets/archive/<stamp>/`. Then `gitea.setup` runs; it finds no CA,
    so `ensure_ca` makes a new one and `ensure_gitea_cert` a new certificate, and Gitea restarts
    with it.
 2. `_push_config_image` builds the config image again with the new CA (and its hash file).
-3. `_set_up_infras_again` runs `infra setup` for each infrastructure, which rewrites
+3. Only when `state/proxy.json` exists: `_set_up_proxy_again` runs `proxy setup` and `proxy verify`
+   again, because `proxy setup` wrote the CA to the proxy host (`/etc/outpost/ca.crt`, and the
+   system store when the proxy has its own host). A proxy host that is no node of an
+   infrastructure is reached by no other step.
+4. `_set_up_infras_again` runs `infra setup` for each infrastructure, which rewrites
    `/etc/outpost/ca.crt` and every file in the table above and refreshes the system store, then
    restarts the runner.
 
-The order matters. After step 1, nodes that still trust the old CA cannot reach Gitea until step
-3 reaches them. That is the price of a single root with no overlap period.
+The order matters. After step 1, nodes that still trust the old CA cannot reach Gitea until the
+last step reaches them. That is the price of a single root with no overlap period. And the list
+matters: a rotation must reach every place the CA was written. The proxy host was once missed
+([design/changes/0006](../../design/changes/0006-gitea-upgrade-restore-and-rotation.md)): after a
+rotation its apt and its own probes no longer trusted Gitea.
 
 ## Try it
 

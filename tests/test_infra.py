@@ -1,6 +1,6 @@
 import json
 
-from outpost import client_config, egress, versions
+from outpost import client_config, egress, hostsfile, versions
 from outpost.endpoints import GiteaEndpoint
 from outpost.gitea import AlpineKey
 from outpost.infra import compose, k3s, node, swarm, verify
@@ -253,6 +253,17 @@ def test_egress_script():
     egress.seal_host(host, "test")
     assert host.scripts[-1].endswith("outpost-egress seal test")
     assert egress.seal_status(FakeHost(responses=[(r"status", "sealed")])) == "sealed"
+
+
+def test_hosts_unit_runs_after_the_stage_that_rewrites_etc_hosts():
+    """cloud-init's update_etc_hosts runs in the init stage (cloud-init.service, cloud-init-network.service
+    from 24.3). cloud-final.service is After=multi-user.target, which wants outpost-hosts: ordering after it
+    made a cycle that systemd broke by dropping a start job."""
+    lines = hostsfile.UNIT.splitlines()
+    assert "After=network.target cloud-init.service cloud-init-network.service" in lines
+    assert "cloud-final" not in hostsfile.UNIT and "cloud-config" not in hostsfile.UNIT
+    assert "Before=outpost-dns.service docker.service k3s.service k3s-agent.service gitea.service" in lines
+    assert "WantedBy=multi-user.target" in lines
 
 
 def test_compose_setup_configures_node_then_installs_docker_from_gitea():

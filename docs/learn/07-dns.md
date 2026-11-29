@@ -201,7 +201,7 @@ machine too.
 ordered so the name is back before anything needs it:
 
 ```
-After=network.target cloud-init.service cloud-final.service
+After=network.target cloud-init.service cloud-init-network.service
 Before=outpost-dns.service docker.service k3s.service k3s-agent.service gitea.service
 ```
 

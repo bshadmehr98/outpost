@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import subprocess
 import urllib.error
 from pathlib import Path
 
@@ -12,6 +13,7 @@ import outpost.system
 from outpost import gitea, hosts, report, versions
 from outpost.cli import build_parser, main
 from outpost.config import ConfigError, Mirrors, load_servers
+from outpost.gitea.backup import swap_data_script
 from outpost.http import Http
 from outpost.infra.upgrade import upgrade_nodes
 from outpost.ssh import Result
@@ -83,6 +85,23 @@ def test_backup_pauses_gitea_archives_and_copies_home(workspace_dir, monkeypatch
     assert workspace.read_state("backup")["sha256"] == hashlib.sha256(b"archive-bytes").hexdigest()
 
 
+def test_backup_folder_and_archive_are_private_to_the_ssh_user(workspace_dir, monkeypatch):
+    """The archive holds app.ini's secrets, gitea.key and the database: only root and the ssh user (for scp)
+    may read it, from its first byte, and kept on the server with --keep-on-server."""
+    host = FakeHost("gitea-1", responses=[(r"gitea --version", "gitea version 28.2.0 built with go")])
+    monkeypatch.setattr(outpost.system, "Host", lambda alias, config_file=None: host)
+    local = gitea.backup(AirGappedSystem.load(workspace_dir), keep_on_server=True, log=lambda *_: None)
+    assert local.stat().st_mode & 0o777 == 0o600, "the laptop's copy is a secret too"
+    archive_script = next(s for s in host.scripts if "tar -C /" in s)
+    folder = "/var/tmp/outpost-backups"
+    assert f'chown "${{SUDO_USER:-root}}" {folder} && chmod 700 {folder}' in archive_script
+    assert archive_script.index("umask 077") < archive_script.index("tar -C /"), "the archive is 600 when made"
+    remote = host.gets[0][0]
+    assert f'chown "${{SUDO_USER:-root}}" {remote}' in archive_script, "scp reads it as the ssh user"
+    assert "755" not in archive_script and "644" not in archive_script
+    assert not any(s.startswith("rm -f") for s in host.scripts), "--keep-on-server keeps it"
+
+
 def test_backup_hashes_the_archive_in_chunks_whatever_its_size(workspace_dir, monkeypatch):
     """The sha256 is read in chunks, so a 3 GB archive is hashed too (it was skipped above 2 GB, and read whole below)."""
     host = FakeHost(
@@ -115,13 +134,97 @@ def test_restore_moves_current_data_aside_and_checks_the_token(workspace_dir, tm
     gitea.restore(system, archive, log=messages.append)
     joined = "\n".join(host.scripts)
     assert host.puts == [(str(archive), "/var/tmp/outpost-backups/restore.tar.gz")]
+    assert host.put_modes["/var/tmp/outpost-backups/restore.tar.gz"] == "0600", "only root may read the archive"
+    assert 'chown "${SUDO_USER:-root}" /var/tmp/outpost-backups && chmod 700 /var/tmp/outpost-backups' in joined
     assert (
         "mv /var/lib/gitea/data /var/lib/gitea/data.before-restore-" in joined
         and "tar -xzf /var/tmp/outpost-backups/restore.tar.gz -C /" in joined
     )
     assert "chown -R git:git /var/lib/gitea" in joined and "systemctl start gitea" in joined
+    assert "tar -tzf /var/tmp/outpost-backups/restore.tar.gz" in joined
+    assert "cp -a /etc/gitea /etc/gitea.before-restore-" in joined
+    assert joined.index("tar -tzf") < joined.index("systemctl stop gitea")  # checked before anything stops
     assert any("does not belong to this data" in m for m in messages)
     assert workspace.read_state("gitea")["restored_from"] == "gitea-x.tar.gz"
+
+
+@pytest.fixture
+def restoring(workspace_dir, tmp_path, monkeypatch):
+    """A system, an archive on the laptop, and the Gitea server it is restored to."""
+    system = AirGappedSystem.load(workspace_dir)
+    archive = tmp_path / "gitea-x.tar.gz"
+    archive.write_bytes(b"tar")
+    host = FakeHost("gitea-1", responses=[(r"gitea --version", "gitea version 28.2.0 built with go")])
+    monkeypatch.setattr(outpost.system, "Host", lambda alias, config_file=None: host)
+    return system, archive, host
+
+
+def test_restore_refuses_an_archive_tar_cannot_read(restoring):
+    """A cut-short or corrupt archive is found before Gitea is stopped."""
+    system, archive, host = restoring
+    host.responses.insert(0, (r"tar -tzf", Result(2, "", "gzip: stdin: unexpected end of file")))
+    with pytest.raises(RuntimeError, match="cannot be read") as raised:
+        gitea.restore(system, archive, log=lambda *_: None)
+    assert "unexpected end of file" in str(raised.value) and "Gitea was not touched" in str(raised.value)
+    assert not host.ran("systemctl stop gitea") and not host.ran("mv /var/lib/gitea/data")
+    assert host.ran("rm -f /var/tmp/outpost-backups/restore.tar.gz")
+
+
+def test_restore_refuses_an_archive_whose_sha256_differs_from_the_backup(restoring):
+    system, archive, host = restoring
+    system.write_state("backup", {"file": f"/elsewhere/{archive.name}", "sha256": "0" * 64})
+    with pytest.raises(RuntimeError, match="sha256"):
+        gitea.restore(system, archive, log=lambda *_: None)
+    assert host.puts == [] and not host.ran("systemctl stop gitea")
+    system.write_state("backup", {"file": f"/elsewhere/{archive.name}", "sha256": hashlib.sha256(b"tar").hexdigest()})
+    gitea.restore(system, archive, log=lambda *_: None)  # the same bytes restore
+    assert host.ran("tar -xzf")
+
+
+def test_restore_puts_the_old_data_back_when_gitea_does_not_start(restoring):
+    """An archive from a newer Gitea extracts, but Gitea does not start on it: the data from before goes back."""
+    system, archive, host = restoring
+    host.responses.insert(0, (r"api/v1/version", Result(1, "database is newer than this Gitea", "")))
+    with pytest.raises(RuntimeError, match="put back") as raised:
+        gitea.restore(system, archive, log=lambda *_: None)
+    assert "database is newer" in str(raised.value)
+    put_back = next(s for s in host.scripts if s.rstrip().endswith("put_back_old_data"))
+    assert "mv /var/lib/gitea/data.before-restore-" in put_back and "mv /etc/gitea.before-restore-" in put_back
+    assert host.scripts.index(put_back) > next(i for i, s in enumerate(host.scripts) if "tar -xzf" in s)
+    assert "restored_from" not in (system.state("gitea") or {})
+
+
+def test_restore_says_the_old_data_is_back_when_extracting_fails(restoring):
+    system, archive, host = restoring
+    host.responses.insert(0, (r"tar -xzf", Result(2, "", "tar: write error: No space left on device")))
+    with pytest.raises(RuntimeError, match="data and config from before are put back") as raised:
+        gitea.restore(system, archive, log=lambda *_: None)
+    assert "No space left" in str(raised.value) and "restored_from" not in (system.state("gitea") or {})
+
+
+def test_restore_swap_puts_the_old_data_back_when_extracting_fails(tmp_path):
+    """The swap script, run by bash on folders in tmp_path: a tar that fails leaves the old data and config in place."""
+    root = tmp_path / "server"
+    (root / "var/lib/gitea/data").mkdir(parents=True)
+    (root / "var/lib/gitea/data/gitea.db").write_text("old")
+    (root / "etc/gitea").mkdir(parents=True)
+    (root / "etc/gitea/app.ini").write_text("old ini")
+    (root / "var/tmp/outpost-backups").mkdir(parents=True)
+    (root / "var/tmp/outpost-backups/restore.tar.gz").write_bytes(b"not gzip")
+    script = swap_data_script("20261129-120000")
+    for path in ("/var/lib/gitea", "/etc/gitea", "/var/tmp/outpost-backups"):
+        script = script.replace(path, f"{root}{path}")
+    script = script.replace(" -C /\n", f" -C {root}\n")
+    fake_commands = f'systemctl() {{ echo "systemctl $*" >> {tmp_path}/calls; }}\nchown() {{ :; }}\n'
+    ran = subprocess.run(
+        ["bash", "-c", "set -euo pipefail\n" + fake_commands + script], capture_output=True, text=True, check=False
+    )
+    assert ran.returncode != 0
+    assert (root / "var/lib/gitea/data/gitea.db").read_text() == "old"
+    assert (root / "etc/gitea/app.ini").read_text() == "old ini"
+    assert not list((root / "var/lib/gitea").glob("data.before-restore-*")) and not list(root.glob("etc/gitea.*"))
+    assert not (root / "var/tmp/outpost-backups/restore.tar.gz").exists()
+    assert (tmp_path / "calls").read_text().splitlines()[-1] == "systemctl start gitea"
 
 
 # -- upgrades ---------------------------------------------------------------------
@@ -219,6 +322,58 @@ def test_docker_install_restarts_the_daemon_on_a_version_change():
     assert any("systemctl restart docker" in s for s in host.scripts) and not any(
         "enable --now docker" in s for s in host.scripts
     )
+
+
+# -- pki rotate -------------------------------------------------------------------
+
+
+@pytest.fixture
+def rotating(workspace_dir, monkeypatch):
+    """A system whose Gitea and dev infrastructure are set up; the steps of rotate record their order."""
+    from outpost import rotate_ca
+
+    (workspace_dir / "servers.yml").write_text(
+        "gitea: {host: gitea-1, name: gitea.internal, ip: 10.0.0.5}\n"
+        "infrastructures:\n  dev: {type: compose, nodes: [dev-1]}\n"
+        "egress_proxy: {host: proxy-1, allow: [api.twilio.com]}\n"
+    )
+    system = AirGappedSystem.load(workspace_dir)
+    system.write_state("gitea", {"name": "gitea.internal", "ip": "10.0.0.5"})
+    system.write_state("infra-dev", {"type": "compose"})
+    monkeypatch.setattr(outpost.system, "Host", lambda alias, config_file=None: FakeHost(alias))
+    ran = []
+    monkeypatch.setattr(rotate_ca.gitea, "setup", lambda system, log=print: ran.append("gitea setup"))
+    monkeypatch.setattr(rotate_ca, "_push_config_image", lambda system, log: ran.append("config image"))
+    monkeypatch.setattr(rotate_ca, "set_up_infra", lambda system, infra, log=print: ran.append(infra.name) or True)
+    monkeypatch.setattr(rotate_ca, "set_up_egress_proxy", lambda system, log=print: ran.append("proxy setup"))
+    monkeypatch.setattr(rotate_ca, "verify_egress_proxy", lambda system, log=print: ran.append("proxy verify") or True)
+    return system, ran
+
+
+def test_rotate_sets_up_a_proxy_on_its_own_host_again(rotating):
+    """proxy setup wrote the old CA to proxy-1, which is no node of an infrastructure: rotation must reach it."""
+    from outpost.rotate_ca import rotate
+
+    system, ran = rotating
+    system.write_state("proxy", {"host": "proxy-1", "ip": "10.0.0.40"})
+    messages = []
+    assert rotate(system, log=messages.append)
+    assert ran == ["gitea setup", "config image", "proxy setup", "proxy verify", "dev"]
+    steps = [m for m in messages if isinstance(m, str) and m.startswith("==> ")]
+    assert [s.split()[1] for s in steps] == ["[1/4]", "[2/4]", "[3/4]", "[4/4]"]
+    assert "egress proxy on proxy-1" in steps[2]
+
+
+def test_rotate_without_a_proxy_has_three_steps(rotating):
+    """No state/proxy.json: proxy setup never ran, so there is nothing of it to rotate."""
+    from outpost.rotate_ca import rotate
+
+    system, ran = rotating
+    messages = []
+    assert rotate(system, log=messages.append)
+    assert ran == ["gitea setup", "config image", "dev"]
+    steps = [m.split()[1] for m in messages if isinstance(m, str) and m.startswith("==> ")]
+    assert steps == ["[1/3]", "[2/3]", "[3/3]"]
 
 
 # -- host facts -------------------------------------------------------------------
