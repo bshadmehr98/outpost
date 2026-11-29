@@ -217,7 +217,7 @@ outpost upload --allow-unsigned /media/usb/box  # you trust where it came from
 - A hung ssh or scp ends as one `error:` line and exit 1; `outpost hosts` shows the hung server as
   unreachable and goes on with the others.
 - A version bump in `versions.py` must update `PINNED_SHA256` (a unit test says so).
-- G-15 is tightened (below); G-14 gets a test for the ssh labels; a new G-28 says pinned downloads
+- G-15 is tightened (below); G-14 gets a test for the ssh labels; a new G-32 says pinned downloads
   are checked against their sha256.
 
 New and changed guarantees ([design/current.md §9](../current.md#9-guarantees)):
@@ -226,7 +226,7 @@ New and changed guarantees ([design/current.md §9](../current.md#9-guarantees))
   listed in the manifest with its sha256; a `manifest.sig` that does not match `pki/box.pub` stops
   the upload; a box from elsewhere must carry a valid signature unless `--allow-unsigned`; a new
   manifest drops an old signature; an archive cannot write outside its folder.
-- **G-28. Pinned downloads are checked against a known sha256.** Every file in `versions.py` but
+- **G-32. Pinned downloads are checked against a known sha256.** Every file in `versions.py` but
   the Docker static tgz (no checksum published for 29.9.2) has a sha256 pin, checked by `fetch`
   before the file lands in the box; so is a needs file's `sha256:`.
 

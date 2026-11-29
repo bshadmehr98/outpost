@@ -201,7 +201,7 @@ machine too.
 ordered so the name is back before anything needs it:
 
 ```
-After=network.target cloud-init.service cloud-final.service
+After=network.target cloud-init.service cloud-init-network.service
 Before=outpost-dns.service docker.service k3s.service k3s-agent.service gitea.service
 ```
 
@@ -241,13 +241,16 @@ Line by line:
 - `cache 30`: keep answers up to 30 seconds. `reload`: re-read the Corefile when it changes.
   `errors`: log errors.
 
-`node_files`, in the same file, puts the Corefile on the node together with the two files that point
-containers and pods at it:
+`node_files`, in the same file, puts the Corefile on the node together with the file that points
+pods at it, and `docker_daemon_config` is the one for containers (the Docker step writes it, chapter
+[14](14-containers-and-docker.md)):
 
 ```python
-        "/etc/docker/daemon.json": json.dumps({"dns": [node_ip]}, indent=2) + "\n",
-        ...
         PATH_NODE_RESOLV_CONF: f"nameserver {node_ip}\n",
+```
+
+```python
+    return json.dumps({"dns": [node_ip]}, indent=2) + "\n"
 ```
 
 `daemon.json`'s `dns` makes Docker hand the node's address to every container (directly on the
@@ -263,7 +266,7 @@ resolv.conf with one non-loopback nameserver, the node.
 ```
 
 ```python
-        _install(host, ctx, f"agent --resolv-conf {PATH_NODE_RESOLV_CONF}", join, log)
+        agent_args = f"agent --node-ip {facts[host.alias]['ip']} --resolv-conf {PATH_NODE_RESOLV_CONF}"
 ```
 
 The kubelet gives this file to pods that use the node's DNS, among them k3s's cluster CoreDNS. So a
@@ -301,11 +304,26 @@ Before=docker.service k3s.service k3s-agent.service
 every program will see it, not by reading the file:
 
 ```python
-        ("gitea in /etc/hosts", f"getent hosts {g.name} | grep -q {g.ip}"),
+        ("gitea in /etc/hosts", resolves_to(g.name, g.ip)),
         ("gitea name restored at boot", "systemctl is-enabled outpost-hosts.service"),
 ```
 
 and that CoreDNS runs: `("node dns for containers running", "systemctl is-active outpost-dns")`.
+`resolves_to` compares the address exactly:
+
+```python
+    return (
+        f"addrs=$(getent hosts {shlex.quote(name)} | awk '{{print $1}}'); "
+        f'if grep -qxF -- {shlex.quote(ip)} <<<"$addrs"; then echo {shlex.quote(f"{name} -> {ip}")}; '
+        f'else echo "{found}"; false; fi'
+    )
+```
+
+`awk '{print $1}'` keeps the address field; `grep -x` wants the whole line, `-F` a fixed string. The
+first version was `getent hosts NAME | grep -q IP`: a regular expression on the whole line, so
+`10.0.0.1` matched `10.0.0.10 gitea.lab` (and each `.` matched any character). After Gitea moved from
+`.10` to `.1`, a node still sending everything to the old address passed
+([design/changes/0008](../../design/changes/0008-verifications-and-report.md)).
 
 ## Try it
 

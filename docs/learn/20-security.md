@@ -176,8 +176,11 @@ NoNewPrivileges=true
 ```
 
 (chapter [04](04-users-and-permissions.md) explains capabilities and `NoNewPrivileges`). `app.ini` turns
-off sign-up (`DISABLE_REGISTRATION = true`). On the laptop, `Workspace.write_secret` sets mode 0600 on
-every file in `secrets/`, and [`pki.py`](../../outpost/pki.py) does the same for the keys it makes.
+off sign-up (`DISABLE_REGISTRATION = true`). On the laptop, `Workspace.write_secret` creates every file
+in `secrets/` with mode 0600 before the value goes in, and [`pki.py`](../../outpost/pki.py) sets 0600 on
+the keys it makes. On a server, `Host.write` writes under `umask 077`, so `app.ini` and `gitea.key` are
+never readable by others, not even between `cat` and `chmod`; Gitea's backups are readable only by root
+and the ssh user, on the server and on the laptop ([chapter 19](19-day-two.md)).
 
 ### Defence in depth: the seal
 
@@ -407,17 +410,22 @@ names the bug.
 ## Exercises
 
 1. **Close the window on new secrets.** `Workspace.write_secret` in
-   [`workspace.py`](../../outpost/workspace.py) writes the file and *then* sets mode 0600, so for a
-   moment it has the default mode (often 0644). Create it with `os.open(path, os.O_WRONLY | os.O_CREAT
-   | os.O_TRUNC, 0o600)` instead, and chmod an existing file before writing. Test in
-   [`tests/test_workspace.py`](../../tests/test_workspace.py) that the mode is 0600.
+   [`workspace.py`](../../outpost/workspace.py) once wrote the file and *then* set mode 0600, so for a
+   moment it had the default mode (often 0644). Read the fix (`os.open` with 0o600, then `fchmod`) and
+   `test_a_secret_is_600_before_its_value_is_written` in
+   [`tests/test_workspace.py`](../../tests/test_workspace.py). Why does the test set the umask to 022,
+   and why does it also try a secret file that already exists with 0644? `pki.py` writes keys with
+   openssl and `chmod`s them after: find out (`strace -f -e trace=openat`) which mode openssl creates
+   `-keyout` files with.
 2. **Backups are secrets too.** A backup archive holds `app.ini` (Gitea's `SECRET_KEY` and
-   `INTERNAL_TOKEN`), `gitea.key` and the database. `_archive_on_server` in
-   [`gitea/backup.py`](../../outpost/gitea/backup.py) makes it mode 644 in a 755 folder, so every user
-   on the Gitea server can read it until it is copied and removed, and for good with `--keep-on-server`.
-   Why is it 644? (`scp` logs in as the ssh user.) Make it readable by that user only (`chown` to
-   `$SUDO_USER` when set, mode 600) and set mode 0600 on the laptop's copy too. Update
-   `test_backup_pauses_gitea_archives_and_copies_home` in [`tests/test_day_two.py`](../../tests/test_day_two.py).
+   `INTERNAL_TOKEN`), `gitea.key` and the database. Before
+   [design/changes/0005](../../design/changes/0005-secrets-and-file-modes.md),
+   `_archive_on_server` in [`gitea/backup.py`](../../outpost/gitea/backup.py) made it 644 in a 755
+   folder, because `scp` logs in as the ssh user. Now the folder belongs to the ssh user with 700. On a
+   lab Gitea, run `outpost gitea backup --keep-on-server`, then, as a user that is neither root nor the
+   ssh user (`useradd -m eve; runuser -u eve -- ls /var/tmp/outpost-backups`), try to list the folder.
+   What does `stat -c '%U %a'` say about the folder and the archive? Which line of the script would you
+   change to let a backup operator group read archives, and what would that cost?
 3. **Who decides a box is trusted?** `outpost upload` refuses an unsigned box from elsewhere unless
    `--allow-unsigned` is given (read `_check_signature` in
    [`gitea/upload.py`](../../outpost/gitea/upload.py) and

@@ -209,7 +209,9 @@ scope unnecessary. The integration suite checks that the token gets a 403 from t
 bumping the pinned Docker replaced the binaries on disk while the old daemon kept running, and
 `verify` was happy because `docker --version` is the client. Fixed with an explicit restart and
 a `docker info` version check in `verify`. Lesson: verify the server side of everything, not the
-client.
+client. The host facts and `install_docker`'s "already installed" kept reading the client until
+[0008](changes/0008-verifications-and-report.md); a lesson learned in one place is a grep for the
+same mistake everywhere else.
 
 **Back up by stopping Gitea, not by `gitea dump`.** `gitea dump` writes the database as SQL and
 restoring it needs the `sqlite3` CLI on the server, which a minimal host does not have. Stopping
@@ -257,6 +259,15 @@ source per family as well as no foreign one, and the index check takes the tool'
 Lessons: probe with the request the client will make; every "only X" check needs an "at least one
 X" half; and in a shell check, a pipeline's status is its last command's.
 
+**`!` in front of a pipeline under `pipefail` turns any failure into a pass.** The "no foreign apt
+source" half was `! grep -rhs '^deb ' /etc/apt/sources.list /etc/apt/sources.list.d/ | grep -v
+<gitea>`. Setup parks `/etc/apt/sources.list`, so the first `grep` exited 2 on every node Outpost set
+up; `pipefail` made the pipeline fail whatever the second `grep` found, and `!` made the verification
+pass with a foreign source present. The unit test ran the command without `pipefail`, so it never
+saw it. Fix: `no_line_other_than` (`! { lines || true; } | grep -vF -- allowed`), and the test runs
+the way `Host.run` does ([0008](changes/0008-verifications-and-report.md)). Lessons: make sure only
+one command can decide a negated pipeline; run a script in a test the way the server runs it.
+
 **A program can be confined by path, below every permission bit.** The proxy's configuration was
 `/etc/outpost/proxy.conf`, mode 0644, readable by the proxy's user (`runuser ... head` read it). In
 CI tinyproxy still said "Could not open config file", as that user, as root, and on a copy in
@@ -286,6 +297,44 @@ directly, as it should, and then, because `Host == Proxy.Host && tls`, wraps the
 without this, which is why every check but apt's passed. The URL is now the Gitea address; Gitea is
 always reached by name, so the two can no longer be equal. Lesson: a proxy's name and the names on
 `NO_PROXY` should not overlap, however harmless it looks.
+
+**A status that checks less than the seal promises.** `outpost-egress status` looked at one IPv4
+hook, and the script sealed IPv6 only when `ip6tables` was installed. A server with IPv6 on and no
+`ip6tables` said `sealed`, and so did the report. The seal unit, meanwhile, was ordered after the
+network, and the names unit after `cloud-final.service`, which made a boot-order cycle on every cloud
+image that the lab, with no cloud-init, never showed. Fixed in
+[0004](changes/0004-seal-at-boot-and-ipv6.md). Lessons: a status checks every part of the promise,
+and a missing tool is a failure, not a smaller job; an `After=` on a unit you do not own depends on
+that unit's own ordering, so read its file; copy a firewall's boot order from the distro's own
+firewall units.
+
+**Readable by the ssh user is not readable by everyone.** scp logs in as the ssh user, so files it
+had to read or write were made for everyone: backups 644 in a 755 folder, uploads staged at
+`/tmp/outpost-<name>`, installed with the ssh user as owner. A review of where secrets go found these,
+plus a shared `Http` whose registry token outlived the push, and secrets written before their `chmod`
+([0005](changes/0005-secrets-and-file-modes.md)). The fixes give such files to the ssh user alone
+(`"${SUDO_USER:-root}"`), stage through `mktemp -d`, set the mode before the content (`umask 077`,
+`os.open(..., 0o600)`) and give the registry its own `Http`. Lesson: decide who owns a file, not
+which bits others get; and an object passed around is state passed around.
+
+**Every step that stops a service needs a way back.** The backup had
+`trap 'systemctl start gitea' EXIT`; the restore, written next to it, had none, so a `tar` that
+failed on a cut-short archive left Gitea stopped with its data moved aside. The same review found
+`gitea setup` replacing a newer Gitea with the older pin (it tested `==`), and `pki rotate` missing
+an egress proxy on its own host. Fixed in [changes/0006](changes/0006-gitea-upgrade-restore-and-rotation.md):
+the restore checks the archive before it stops anything and puts the old data back on failure,
+versions compare as numbers, and rotation sets the proxy up again. Lessons: check the input before
+you stop anything; a version test is "older than", not "not equal"; and a rotation must list every
+place the old secret was written.
+
+**The right file on disk, the old config in memory.** `infra setup` rewrote `daemon.json` on every
+run but restarted Docker only for new binaries, and wrote `registries.yaml` only when it installed
+k3s. Run again after a node got a new address or Gitea a new name, it reported success while the
+running daemons still used the old values; `infra verify` read the files and agreed. Rule 5 was
+read as "a second run changes nothing", and the other half, "a changed input reaches the running
+service", was missed. Now `Host.write` says whether a file changed and the runtime restarts on
+exactly that ([0007](changes/0007-node-config-stays-current.md)). Lesson: for a service that reads
+its config at start, idempotence means "restart when the config changed, and only then".
 
 **A signed box that held more than it signed.** `upload` checked every file its manifest listed,
 and its uploaders sent every file in each kind's folder. A wheel added to `box/pypi/`, or to a

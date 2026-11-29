@@ -239,11 +239,15 @@ class Workspace:
         return path.read_text().strip()
 
     def write_secret(self, name: str, value: str) -> Path:
-        """Write secrets/<name>, readable by its owner only."""
+        """Write secrets/<name>, readable by its owner only, from before the value is in it."""
         self.secrets_dir.mkdir(parents=True, exist_ok=True)
         path = self.secrets_dir / name
-        path.write_text(value.strip() + "\n")
-        os.chmod(path, 0o600)
+        file = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # a new file is 600 from the start
+        try:
+            os.fchmod(file, 0o600)  # a file that was there may be more open
+            os.write(file, (value.strip() + "\n").encode())
+        finally:
+            os.close(file)
         return path
 
     def _state_file(self, name: str) -> Path:

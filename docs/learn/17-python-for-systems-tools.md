@@ -151,6 +151,25 @@ Things to know:
 - **The `Host` header names the site.** urllib sets it from the URL. To reach a server by another route
   (an ssh tunnel on `127.0.0.1`) and still ask for the right site, set it yourself.
   `add_unredirected_header` sets a header that is not carried over to a redirect target.
+- **`build_opener` adds a proxy handler you did not ask for.** Unless you pass your own `ProxyHandler`,
+  it adds one that reads `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` from the environment. That is what
+  you want for the internet, and wrong for a tunnel on `127.0.0.1`: without `NO_PROXY`, urllib sends
+  that request to the proxy too. `Http` in [`http.py`](../../outpost/http.py) passes
+  `ProxyHandler({})` (no proxies at all) when its base is this machine:
+
+  ```python
+        handlers: list[urllib.request.BaseHandler] = [urllib.request.HTTPSHandler(context=ctx)]
+        if _is_this_machine(self.base):
+            # No proxy: the laptop's HTTPS_PROXY cannot reach an ssh tunnel on this machine. Any other
+            # base keeps urllib's default ProxyHandler, which reads HTTP(S)_PROXY and NO_PROXY.
+            handlers.append(urllib.request.ProxyHandler({}))
+        self._opener = urllib.request.build_opener(*handlers)
+  ```
+- **An object you share is state you share.** `GiteaClient` hands its `Http` to many helpers. The
+  container registry sets `http.bearer` on the `Http` it gets, and a bearer token wins over Basic
+  auth, so the registry gets a copy (`copy.copy(self.http)` in
+  [`gitea/packages.py`](../../outpost/gitea/packages.py)); otherwise every API call after an image push
+  would carry the registry's token.
 - **A body can be bytes, a file object or an iterable of bytes.** Bytes get a `Content-Length`. For a
   file or an iterable urllib cannot know the length; if you do not give one it sends the body with
   `Transfer-Encoding: chunked`, which some servers refuse. Give the length and the body is streamed as

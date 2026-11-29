@@ -311,16 +311,32 @@ So the command line ssh sends is only `bash -s`, wrapped in the markers; the scr
 quotes and lines, travels as data. Chapter [02](02-shell-scripts.md) is about that script.
 
 `Host.write` needs stdin for the file's content, so its few steps go on the command line instead, as
-`bash -c '...'` quoted with `shlex.quote`, and `cat > file` copies stdin into the file. No temporary
-file, no scp.
+`bash -c '...'` quoted with `shlex.quote`. No scp. `umask 077` comes first, so a new file is 600 until
+`chmod` gives it its mode (chapter [04](04-users-and-permissions.md) explains the umask). The content
+then goes to a `mktemp` file, and is copied over the file only when the two differ by sha256
+(`replace_with_stdin_if_different` in [`commands.py`](../../outpost/ssh/commands.py)); the script
+prints `changed` or `unchanged`, and `write` returns `True` or `False`. A step that must restart a
+service when its config changed, and only then, uses that answer (chapter
+[14](14-containers-and-docker.md)).
 
-### `put`: scp, then root
+### `put`: a private folder, scp, then root
 
 `Host.put` uploads a real file, such as the 100 MB Gitea binary, with scp. Because scp writes as the
-login user, it takes two steps, as its docstring explains: scp into `/tmp` (or `/var/tmp` for big
-files), then `self.run(...)` moves it into place as root with `mv`, and sets its mode. scp cannot use
-the markers, and it exits 1 both when the server is down and when the file is missing, so every scp
-failure becomes a `CommandFailed`.
+ssh user, it takes three steps, as its docstring explains. First root makes a folder for it:
+
+```python
+def make_private_folder_for_ssh_user(parent: str) -> str:
+    ...
+    return f'folder=$(mktemp -d {parent}/outpost-XXXXXXXX) && chown {SSH_USER} "$folder" && echo "$folder"'
+```
+
+`mktemp -d` makes a folder with a random name and mode 700, and `chown` gives it to the ssh user
+(`SSH_USER` is `"${SUDO_USER:-root}"`: sudo sets `SUDO_USER` to the user who called it). Then scp copies
+the file into it, and a last `self.run(...)` makes the file `root:root` with its mode, `mv`s it into
+place and removes the folder. The order matters: the file gets its owner and mode while only root and
+the ssh user can see it, and `mv` keeps both. scp cannot use the markers, and it exits 1 both when the
+server is down and when the file is missing, so every scp failure becomes a `CommandFailed` (and the
+folder is removed).
 
 ### The tunnel
 
@@ -452,6 +468,13 @@ never go on one: they travel in the script on stdin, or in a here-document that 
 `-K -`). See `token_works` in [`gitea/service.py`](../../outpost/gitea/service.py) and
 `_change_password` in [`gitea/setup/admin.py`](../../outpost/gitea/setup/admin.py). Chapter
 [02](02-shell-scripts.md) shows the here-documents.
+
+**A predictable path in `/tmp`.** `put` used to scp into `/tmp/outpost-<name>` and `mv` it into
+place. Any user on the server could create that path first, as a file they could rewrite before root
+moved it into `/usr/local/bin`; and `mv` kept the ssh user as the owner of what root installed. Now the
+file goes through a fresh `mktemp -d` folder and is made `root:root` before it moves
+([design/changes/0005](../../design/changes/0005-secrets-and-file-modes.md)). Lesson: a shared folder
+like `/tmp` is shared with every user; a name you can guess is a name someone else can take first.
 
 **A hung server ended `outpost` with a traceback.** `_run_with_ssh` passed `timeout=` to
 `subprocess.run` but never caught `subprocess.TimeoutExpired`, which is not an `SshError`. A node

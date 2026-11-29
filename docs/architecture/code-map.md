@@ -32,7 +32,7 @@ and lists in `__all__` the only names code outside the package may use. Read tha
 | `ssh/tunnel.py` | `Tunnel`: a local port that leads to a port on the server (`ssh -N -L`) |
 | `ssh/markers.py` | the marker lines that tell "ssh failed" from "the command failed", and running as root (`sudo -n`) |
 | `ssh/options.py` | `choose_config_file()`, and the options every ssh and scp call gets (`BatchMode=yes`, ...) |
-| `ssh/commands.py` | the shell commands `Host` sends (facts, addresses), and `all_of` / `first_of` |
+| `ssh/commands.py` | the shell commands `Host` sends (facts, addresses, writing a file only when it differs), and `all_of` / `first_of` |
 | `ssh/errors.py` | `Result`, and `SshError`, `Unreachable`, `CommandFailed` |
 | `ssh/permissions.py` | a file's owner and permissions in words, for the logs |
 | [`versions.py`](../../outpost/versions.py) | the pinned versions (Gitea, Docker, Compose, buildx, CoreDNS, k3s, runner), their download URLs and sha256 pins (`PINNED_SHA256`), the CPU type names |
@@ -81,7 +81,7 @@ and lists in `__all__` the only names code outside the package may use. Read tha
 | [`hostsfile.py`](../../outpost/hostsfile.py) | keep the Gitea name (and the egress proxy's) in `/etc/hosts` across reboots |
 | [`client_config/`](../../outpost/client_config/__init__.py) | the files that point pip, npm, apt, apk, dnf and Docker at Gitea, as text |
 | `client_config/package_sources.py` | `client_files()` and the apt, apk and rpm source lines, shared by nodes and the config image |
-| `client_config/node_files.py` | the files only a node gets: `daemon.json`, Docker's CA, the Corefile, the shell profile |
+| `client_config/node_files.py` | the files only a node gets: Docker's CA, the Corefile, the shell profile; and `daemon.json`, which the Docker step writes |
 | `client_config/config_image.py` | `config_image_files()`: the files of the `config` image |
 | `client_config/proxy_settings.py` | the egress proxy's settings in every form programs read them |
 | `client_config/paths.py` | `PATH_*` constants, `PRIVATE_NETS`, `RUNNER_HOME` |

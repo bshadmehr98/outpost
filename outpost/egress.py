@@ -2,12 +2,12 @@
 
     install_seal(host, gitea_ip, allow)        # the script and its boot unit; the seal is not on yet
     seal_host(host, "why")                     # "sealed"
-    open_host(host, "why"), seal_status(host)  # "open", "sealed" or "not installed"
+    open_host(host, "why"), seal_status(host)  # "sealed", "partly sealed", "open" or "not installed"
     for host in target_hosts(system, "dev"): ...   # what `outpost egress <target>` acts on
 
 What lands on the server:
     /usr/local/sbin/outpost-egress                 the script: seal|open|status [reason] (seal_script)
-    /etc/systemd/system/outpost-egress.service     seals again at every boot, before Docker and k3s
+    /etc/systemd/system/outpost-egress.service     seals again at every boot, before the network comes up
     /var/log/outpost-egress.log                    one line per seal and open, with who and why
 
 One chain, OUTPOST, built twice. In the `filter` table it ends in REJECT and is hooked into OUTPUT
@@ -24,11 +24,15 @@ RETURN before OUTPOST (with its final REJECT or DROP) is consulted, in the filte
 alike. The exception needs its own chain because the owner match only works for locally generated
 packets: the kernel accepts `-m owner` only in chains reachable from OUTPUT and POSTROUTING (xt_owner's
 hook mask) and refuses the rule with EINVAL in a chain that FORWARD or DOCKER-USER jump to, as OUTPOST
-is. Forwarded packets (containers, pods) have no local owner anyway. Every other server gets exactly the
-script it always had: no OUTPOST-OUT, no owner rule.
+is. Forwarded packets (containers, pods) have no local owner anyway. Every other server gets the plain
+script: no OUTPOST-OUT, no owner rule.
 
-Sealed servers in the field run the script this module wrote. Keep its text stable: a verification
-greps it ("egress script is the current one").
+IPv6 is sealed by ip6tables, or must be off. On a server with IPv6 on and no ip6tables, `seal` puts in
+every IPv4 rule and then fails, and `status` never says "sealed" (design/changes/0004).
+
+Sealed servers in the field run the script this module wrote. A verification greps it for a line only
+the current version has ("egress script is the current one"): change that line when the script changes
+in a way the servers must catch up with.
 """
 
 import shlex
@@ -82,7 +86,7 @@ def open_host(host: Host, reason: str = "") -> str:
 
 
 def seal_status(host: Host) -> str:
-    """ "sealed", "open", or "not installed"."""
+    """ "sealed" (every hook, IPv4 and IPv6), "partly sealed", "open", or "not installed"."""
     result = host.run(f"test -x {SCRIPT_PATH} && {SCRIPT_PATH} status || echo 'not installed'")
     return (result.stdout or result.stderr).strip()
 
@@ -110,8 +114,7 @@ def seal_script(gitea_ip: str, allow: list[str], proxy_user: str | None = None) 
     """The text of /usr/local/sbin/outpost-egress.
 
     Args:
-        proxy_user: only on the proxy host. Without it, the script is exactly the one every server had
-            before the egress proxy existed.
+        proxy_user: only on the proxy host. Without it, the script has no OUTPOST-OUT and no owner rule.
     """
     allowed = " ".join(list(PRIVATE_NETS) + [a for a in allow if a not in PRIVATE_NETS])
     parts = _proxy_host_parts(proxy_user) if proxy_user else PLAIN_PARTS
@@ -130,6 +133,7 @@ LOG={LOG_PATH}
 CHAIN=OUTPOST
 {parts["vars"]}TOOLS=iptables
 command -v ip6tables >/dev/null 2>&1 && TOOLS="iptables ip6tables"
+IPV6_CONF=/proc/sys/net/ipv6/conf
 
 log() {{ echo "$(date -Is) ${{SUDO_USER:-root}} $*" >> "$LOG"; }}
 
@@ -152,6 +156,27 @@ build_chain() {{  # <iptables|ip6tables> <table> <REJECT|DROP>
 }}
 {parts["functions"]}
 {parts["hook"]}
+{parts["output_hooked"]}
+
+ipv6_left_open() {{  # IPv6 is on (on an interface other than lo) and there is no ip6tables to seal it
+  [ "$TOOLS" = iptables ] || return 1
+  local f
+  for f in $IPV6_CONF/*/disable_ipv6; do
+    case $f in */lo/*) continue ;; esac
+    if [ -e "$f" ] && [ "$(cat "$f")" = 0 ]; then return 0; fi
+  done
+  return 1
+}}
+
+sealed_everywhere() {{  # every hook "seal" puts in is there, and IPv6 is sealed or off
+  local ipt t
+  for ipt in $TOOLS; do
+    for t in filter security; do
+      output_hooked $ipt $t && $ipt -t $t -C FORWARD -j $CHAIN 2>/dev/null || return 1
+    done
+  done
+  ! ipv6_left_open
+}}
 
 case "${{1:-status}}" in
   seal)
@@ -160,6 +185,11 @@ case "${{1:-status}}" in
       build_chain $ipt security DROP
 {parts["seal"]}
     done
+    if ipv6_left_open; then  # after the IPv4 rules: a refusal never leaves the host less sealed
+      log "seal ${{*:2}}: IPv4 sealed; IPv6 is on but ip6tables is missing, so IPv6 is not"
+      echo "{IPV6_NOT_SEALED}" >&2
+      exit 1
+    fi
     log "seal ${{*:2}}"
     echo "sealed"
     ;;
@@ -172,7 +202,9 @@ case "${{1:-status}}" in
     echo "open"
     ;;
   status)
-    {parts["status"]}; then echo "sealed"; else echo "open"; fi
+    if sealed_everywhere; then echo "sealed"
+    elif output_hooked iptables filter || output_hooked iptables security; then echo "partly sealed"
+    else echo "open"; fi
     ;;
   *)
     echo "usage: outpost-egress seal|open|status [reason]" >&2
@@ -181,6 +213,12 @@ case "${{1:-status}}" in
 esac
 '''
 
+
+IPV6_NOT_SEALED = (
+    "IPv6 is on but ip6tables is missing, so IPv6 traffic is not sealed. Install ip6tables (part of the "
+    "iptables package on Debian, Ubuntu and the RHEL family), or turn IPv6 off "
+    "(net.ipv6.conf.all.disable_ipv6=1 and net.ipv6.conf.default.disable_ipv6=1), then seal again."
+)
 
 # The pieces of the script on every server but the proxy host.
 PLAIN_PARTS = {
@@ -194,7 +232,8 @@ PLAIN_PARTS = {
       hook $ipt filter OUTPUT; hook $ipt filter FORWARD; hook $ipt filter DOCKER-USER
       hook $ipt security OUTPUT; hook $ipt security FORWARD""",
     "open": "",
-    "status": "if iptables -C OUTPUT -j $CHAIN 2>/dev/null",
+    # output_hooked <iptables|ip6tables> <table>: OUTPUT jumps to OUTPOST
+    "output_hooked": "output_hooked() { $1 -t $2 -C OUTPUT -j $CHAIN 2>/dev/null; }",
 }
 
 
@@ -232,16 +271,24 @@ build_out_chain() {  # <iptables|ip6tables> <table>: hooked into OUTPUT only
       # a direct OUTPUT -> OUTPOST hook (the script without the exception) would make it ineffective
       unhook $ipt filter OUTPUT; unhook $ipt security OUTPUT""",
         "open": "      unhook $ipt filter OUTPUT $OUT_CHAIN; unhook $ipt security OUTPUT $OUT_CHAIN\n",
-        "status": "if iptables -C OUTPUT -j $OUT_CHAIN 2>/dev/null || iptables -C OUTPUT -j $CHAIN 2>/dev/null",
+        "output_hooked": "output_hooked() { $1 -t $2 -C OUTPUT -j $OUT_CHAIN 2>/dev/null || $1 -t $2 -C OUTPUT -j $CHAIN 2>/dev/null; }",
     }
 
 
 # -- the boot unit, and the commands install_seal runs ---------------------------------
 
+# Ordered like Debian's netfilter-persistent.service: before the network is configured at all. After the
+# firewall loaders (one of them may flush every rule) and cloud-init's local stage, which ran before the
+# seal under the old unit too. Docker and k3s come after the network anyway; the line says what is protected.
 UNIT = f"""[Unit]
 Description=Outpost egress seal (block outbound internet at boot)
-After=network.target
+DefaultDependencies=no
+Wants=network-pre.target local-fs.target systemd-modules-load.service
+After=local-fs.target systemd-modules-load.service
+After=cloud-init-local.service firewalld.service ufw.service netfilter-persistent.service iptables.service ip6tables.service nftables.service
+Before=network-pre.target shutdown.target
 Before=docker.service k3s.service k3s-agent.service
+Conflicts=shutdown.target
 
 [Service]
 Type=oneshot

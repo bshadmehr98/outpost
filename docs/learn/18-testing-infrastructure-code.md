@@ -384,6 +384,13 @@ status. The fixes, and the test that pins them (`test_sources_check_fails_withou
 "only X" check needs an "at least one X" half, and a probe should be the request the client will make.
 The same thought applies to fakes: `FakeHost` answers "yes, empty" to anything it does not know.
 
+**A test harness kinder than the server.** `run_sources_check` ran the sources check with plain
+`bash -c`, without the `pipefail` that `Host.run` adds. On a real node, `/etc/apt/sources.list` is
+parked, the first `grep` of `! grep ... | grep -v <gitea>` exits 2, `pipefail` fails the pipeline and
+`!` makes it pass with a foreign source next to it; in the test it did not happen. The helper now
+runs under `set -o pipefail` and has that case. Run a script in a test the way the server runs it
+([design/changes/0008](../../design/changes/0008-verifications-and-report.md)).
+
 ## Exercises
 
 1. **Make the fake strict.** Add a `strict=False` argument to `FakeHost`; when it is True, a script that

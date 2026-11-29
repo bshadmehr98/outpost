@@ -13,11 +13,15 @@ from pathlib import Path
 
 from outpost.ssh.commands import (
     ADDRESS_ON_DEFAULT_ROUTE,
+    CHANGED,
     FIRST_ADDRESS,
+    ONLY_OWNER_FOR_NEW_FILES,
     PRINT_FACTS,
     all_of,
     first_of,
+    make_private_folder_for_ssh_user,
     print_owner_and_permissions,
+    replace_with_stdin_if_different,
 )
 from outpost.ssh.errors import CommandFailed, Result, SshError, Unreachable
 from outpost.ssh.markers import command_finished, decode, exit_code, ssh_logged_in, without_markers, wrap_with_markers
@@ -80,8 +84,13 @@ class Host:
             raise CommandFailed(f"[{self.alias}] command failed (exit {result.returncode}):\n{output}", result)
         return result
 
-    def write(self, path: str, content: str | bytes, mode: str = "0644") -> None:
+    def write(self, path: str, content: str | bytes, mode: str = "0644") -> bool:
         """Create or replace a file on the server, owned by root. Makes its folder if needed.
+
+        A new file is made with mode 600 and gets `mode` only after its content is in, so a secret is
+        never readable by others, even for a moment. A file that already holds exactly this content
+        is left as it is (only its mode is set), so a caller can restart a service only when its
+        config changed.
 
         Args:
             path: where to write it on the server.
@@ -89,6 +98,9 @@ class Host:
             mode: its permissions, as chmod takes them. Each digit is owner, group, others;
                 read = 4, write = 2, execute = 1. "0644" = owner read+write, others read.
                 "0600" = only the owner (for secrets). "0755" = for programs.
+
+        Returns:
+            True if the file was new or its content changed; False if it held this content already.
 
         Raises:
             Unreachable: ssh could not log in, or the connection broke.
@@ -100,7 +112,8 @@ class Host:
         save_stdin_to_file = all_of(
             [
                 f"mkdir -p {folder}",  # -p: also make parent folders; no error if it exists
-                f"cat > {file}",  # cat copies stdin (the content) into the file
+                ONLY_OWNER_FOR_NEW_FILES,  # a new file is 600 until the chmod below
+                replace_with_stdin_if_different(file),  # prints "changed" or "unchanged"
                 f"chmod {mode} {file}",
                 print_owner_and_permissions(file),  # for the log below
             ]
@@ -110,36 +123,55 @@ class Host:
         )
         if not result.ok:
             raise CommandFailed(f"[{self.alias}] could not write {path}: {result.stderr.strip()}", result)
-        logger.debug("[%s] wrote %s: %s", self.alias, path, permissions_in_words_from_stat(result.stdout))
+        changed = result.stdout.split()[0] == CHANGED
+        logger.debug(
+            "[%s] wrote %s (%s): %s",
+            self.alias,
+            path,
+            "changed" if changed else "unchanged",
+            permissions_in_words_from_stat(result.stdout),
+        )
+        return changed
 
     def put(self, local: Path, remote: str, mode: str = "0644", via: str = "/tmp") -> None:
         """Upload a file from this machine to the server, owned by root.
 
-        It takes two steps, because scp logs in as your ssh user, not root, and that user may not
+        It takes three steps, because scp logs in as your ssh user, not root, and that user may not
         be allowed to write to `remote`'s folder (such as /usr/local/bin):
-            1. scp copies the file into `via`, where any user may write.
-            2. root moves it to `remote`.
+            1. root makes a new folder in `via`, with a random name, that only your ssh user can enter.
+            2. scp copies the file into it.
+            3. root makes the file root's with `mode`, moves it to `remote`, and removes the folder.
+        No other user can see or replace the file on the way, and it has its owner and mode from
+        the moment it is at `remote`.
 
         Args:
             local: the file on this machine.
             remote: where to put it on the server.
             mode: its permissions; see write().
-            via: the folder for step 1. Use "/var/tmp" for big files: /tmp is often small,
-                because it is kept in memory.
+            via: where to make the folder of step 1. Use "/var/tmp" for big files: /tmp is often
+                small, because it is kept in memory.
 
         Raises:
-            Unreachable: ssh could not log in, or the connection broke (in step 2).
-            CommandFailed: scp failed or did not finish in time (step 1), or the move failed (step 2).
+            Unreachable: ssh could not log in, or the connection broke (in step 1 or 3).
+            CommandFailed: the folder could not be made (step 1), scp failed or did not finish in time
+                (step 2), or the move failed (step 3).
         """
-        staged = f"{via}/outpost-{local.name}"
+        staging = self.run(make_private_folder_for_ssh_user(shlex.quote(via)), raise_on_failure=True).stdout.strip()
+        staged = f"{staging}/{local.name}"
         timeout = SCP_BASE_SECONDS + local.stat().st_size // SLOWEST_LINK_BYTES_PER_SECOND
-        self._copy_with_scp(str(local), f"{self.alias}:{staged}", label=local.name, timeout=timeout)  # step 1
+        try:
+            self._copy_with_scp(str(local), f"{self.alias}:{staged}", label=local.name, timeout=timeout)  # step 2
+        except CommandFailed:
+            self.run(f"rm -rf {shlex.quote(staging)}")  # leave nothing behind
+            raise
         folder, staged, target = shlex.quote(str(Path(remote).parent)), shlex.quote(staged), shlex.quote(remote)
-        move_into_place = all_of(  # step 2
+        move_into_place = all_of(  # step 3
             [
+                f"chown root:root {staged}",
+                f"chmod {mode} {staged}",
                 f"mkdir -p {folder}",
-                f"mv {staged} {target}",
-                f"chmod {mode} {target}",
+                f"mv {staged} {target}",  # mv keeps the owner and mode, also onto another filesystem
+                f"rmdir {shlex.quote(staging)}",
                 print_owner_and_permissions(target),  # for the log below
             ]
         )

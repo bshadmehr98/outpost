@@ -59,6 +59,8 @@ def _why_not_proven(v: dict) -> list[str]:
         why.append("a deployment reports internet access: " + ", ".join(v["leaks"]))
     if v["unreachable"]:
         why.append("not reachable when last inspected: " + ", ".join(v["unreachable"]))
+    if v["drift"]:
+        why.append("not at the pinned version: " + ", ".join(v["drift"]))
     return why
 
 

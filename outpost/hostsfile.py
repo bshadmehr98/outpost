@@ -7,6 +7,9 @@ Nodes resolve the Gitea name through /etc/hosts, and /etc/hosts is not always ou
 cloud-init rewrites it at every boot when `manage_etc_hosts` is on (the default on many cloud
 images), and Docker regenerates it for a container (the lab). So besides writing the line now,
 a oneshot unit puts it back at boot, after cloud-init and before CoreDNS, Docker and k3s.
+It runs after cloud-init's init stage, which holds update_etc_hosts (cloud-init.service, or
+cloud-init-network.service from cloud-init 24.3), and not after cloud-final.service: that one is
+After=multi-user.target, which wants this unit, so ordering after it made a cycle.
 When the egress proxy runs on a server other than Gitea, its name is kept the same way.
 
 /etc/hosts can be a bind mount (in a container) that only allows writing in place, so both
@@ -22,7 +25,7 @@ UNIT_PATH = "/etc/systemd/system/outpost-hosts.service"
 
 UNIT = f"""[Unit]
 Description=Outpost: keep the Gitea name (and the egress proxy's) in /etc/hosts
-After=network.target cloud-init.service cloud-final.service
+After=network.target cloud-init.service cloud-init-network.service
 Before=outpost-dns.service docker.service k3s.service k3s-agent.service gitea.service
 
 [Service]

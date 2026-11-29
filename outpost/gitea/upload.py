@@ -12,6 +12,10 @@ Everything lands in the one organisation, images included: `python:3.12-slim` be
 reference that name explicitly. Files Gitea already has are skipped (it answers 409), so uploading
 a box again is cheap. At the end the `config` image is built from the same client files every node
 gets, so a Dockerfile only needs:  COPY --from=gitea.internal/pkgs/config / /
+
+The config image, and state/upload.json, get a package source for each apt suite, Alpine branch and
+RPM group Gitea serves: the ones the last upload recorded and the ones in this box are asked about,
+so uploading a smaller box later keeps the sources that are already there.
 """
 
 import tempfile
@@ -24,6 +28,7 @@ from outpost import (
     gitea,  # gitea.connect through the package, so tests replace one name: outpost.gitea.connect
     oci,
     pki,
+    versions,
 )
 from outpost.endpoints import GiteaEndpoint, ProxyEndpoint, gitea_endpoint, proxy_endpoint_or_none
 from outpost.gitea.client import GiteaClient
@@ -59,7 +64,16 @@ def upload(system: AirGappedSystem, sources: list[Path], log=print, allow_unsign
         endpoint = gitea_endpoint(system)
         proxy = proxy_endpoint_or_none(system, endpoint, log)
         with gitea.connect(system) as client:
-            stats = upload_box(box, client, endpoint, system.ca_pem(), system.arch, log=log, proxy=proxy)
+            stats = upload_box(
+                box,
+                client,
+                endpoint,
+                system.ca_pem(),
+                system.arch,
+                log=log,
+                proxy=proxy,
+                recorded=system.state(STATE_UPLOAD),
+            )
     finally:
         if unpacked:
             unpacked.cleanup()
@@ -75,8 +89,12 @@ def upload_box(
     arch: str,
     log=print,
     proxy: ProxyEndpoint | None = None,
+    recorded: dict | None = None,
 ) -> dict:
     """Upload every kind in an open box folder, then build and push the config image for the CPU type arch.
+
+    Args:
+        recorded: state/upload.json of the last upload: its sources are kept when Gitea still serves them.
 
     Returns:
         {kind: {"uploaded": n, "exists": m}} for each kind in the box, and "config_image".
@@ -98,14 +116,15 @@ def upload_box(
             log(f"==> {kind}")
             upload_kind(box / kind, client, gitea, tally, log)
     stats: dict[str, dict] = tally.counts()
+    served = _package_sources_gitea_serves(client, box, arch, recorded or {})
     stats["config_image"] = push_config_image(
         client,
         gitea,
         ca_pem,
         arch,
-        boxmod.distros_in(box),
-        apk_branches=boxmod.distros_in(box, "apk"),
-        rpm_distros=boxmod.distros_in(box, "rpm"),
+        served["distros"],
+        apk_branches=served["apk_branches"],
+        rpm_distros=served["rpm_distros"],
         log=log,
         proxy=proxy,
     )
@@ -167,6 +186,29 @@ def push_config_image(
         + (f", with the egress proxy {proxy.url}" if proxy else "")
     )
     return {"distros": distros, "apk_branches": apk_branches, "rpm_distros": rpm_distros}
+
+
+def _package_sources_gitea_serves(client: GiteaClient, box: Path, arch: str, recorded: dict) -> dict[str, list[str]]:
+    """The apt suites, Alpine branches and RPM groups Gitea serves, out of those recorded and those in the box.
+
+    Gitea cannot list them, so each candidate is asked about: a suite's Release, a branch's APKINDEX
+    for arch, a group's repomd.xml.
+
+    Returns:
+        {"distros": [...], "apk_branches": [...], "rpm_distros": [...]}, each sorted.
+    """
+    packages = client.packages
+    alpine_arch = versions.arch_names(arch)["uname"]
+    probes = {
+        "distros": ("apt", packages.debian_has_distro),
+        "apk_branches": ("apk", lambda branch: packages.alpine_has_branch(branch, alpine_arch)),
+        "rpm_distros": ("rpm", packages.rpm_has_group),
+    }
+    served = {}
+    for key, (kind, gitea_serves) in probes.items():
+        candidates = sorted(set(recorded.get(key, [])) | set(boxmod.distros_in(box, kind)))
+        served[key] = [name for name in candidates if gitea_serves(name)]
+    return served
 
 
 class Tally:
@@ -295,7 +337,8 @@ def _check_signature(box: Path, box_public_key: Path, own_box: bool, allow_unsig
 
 
 def _record_upload(system: AirGappedSystem, stats: dict, sources: list[Path]) -> None:
-    """state/upload.json: what the config image was built for, the numbers, and where the box came from."""
+    """state/upload.json: the package sources Gitea serves (what the config image was built for), the
+    numbers, and where the box came from."""
     config_image = stats.get("config_image", {})
     system.write_state(
         STATE_UPLOAD,

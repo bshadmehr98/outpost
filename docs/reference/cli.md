@@ -14,7 +14,7 @@ another one. `outpost <command> --help` prints the options; `outpost --version` 
 | `outpost gitea setup` | install or upgrade Gitea on its server (a backup is taken before an upgrade), make certificates, admin, token, org; seal it | ssh, openssl |
 | `outpost gitea info` | print `state/gitea.json` (name, address, organisation, user, version) and the seal status | ssh |
 | `outpost gitea backup [--out folder] [--keep-on-server]` | pause Gitea, archive its data and config, copy the archive to `backups/` in the workspace (or `--out`), record its sha256 in `state/backup.json`; `--keep-on-server` also leaves it in `/var/tmp/outpost-backups` | ssh |
-| `outpost gitea restore <archive>` | put a backup back on the Gitea server, keeping the current data aside | ssh |
+| `outpost gitea restore <archive>` | put a backup back on the Gitea server, keeping the current data and config aside; checks the archive first and puts the old data back if a step fails | ssh |
 | `outpost upload [source ...] [--allow-unsigned]` | push a box folder or `tar.xz` files (default: `box/`) into Gitea; build the config image. Every file must be in the manifest, with its sha256. A box other than the workspace's own `box/` must be signed and checked against `pki/box.pub`; `--allow-unsigned` uploads one that is not, or cannot be checked, with a warning | ssh |
 | `outpost infra setup <name>` | prepare, seal, install the runtime and the runner on the nodes; verify | ssh |
 | `outpost infra verify <name>` | run the verifications only (they change nothing), print the table, write `state/verify-<name>.json` | ssh |
@@ -29,7 +29,7 @@ another one. `outpost <command> --help` prints the options; `outpost --version` 
 | `outpost ui [--port 8484]` | the dashboard on 127.0.0.1, opened in your browser | nothing |
 | `outpost lab up [--small]` / `down` | throwaway servers in Docker; `up` writes `servers.yml` and `lab/ssh_config` for them, `--small` skips the k3s server; `down` removes them and keeps those files | Docker |
 | `outpost hosts [--refresh]` | what every server runs: OS, seal, versions, workloads, from `state/hosts/`; `--refresh` (or an empty cache) asks over SSH | ssh for `--refresh` |
-| `outpost pki rotate` | new CA and Gitea certificate, pushed to Gitea, the config image and every node | ssh, openssl |
+| `outpost pki rotate` | new CA and Gitea certificate, pushed to Gitea, the config image, the egress proxy host and every node | ssh, openssl |
 | `outpost report [--out file]` | the proof report as one HTML page (default: `state/report.html`), from `state/` and `servers.yml` only; prints the verdict | nothing |
 
 ## Exit codes and output

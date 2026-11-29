@@ -34,7 +34,7 @@ What the unit suite covers, by file:
 |---|---|
 | `test_needs.py`, `test_lockfiles.py`, `test_distros.py`, `test_projects.py` | needs files merge, and what Outpost adds to them; every lockfile format parses; distro names and families; the folder scanner finds lockfiles, `FROM` lines and apt packages |
 | `test_fetch.py`, `test_oci.py`, `test_box.py`, `test_http.py` | each fetch kind with a stub registry; OCI pull/push/layout; manifest, pack, unpack, signature, Gitea's certificate; HTTP retries only for reads, file bodies streamed |
-| `test_gitea_client.py`, `test_gitea_setup.py` | registry uploads against FakeGitea; the install flow's files, order and idempotence; token replacement |
+| `test_gitea_client.py`, `test_gitea_setup.py` | registry uploads against FakeGitea; the install flow's files, order and idempotence; token replacement; no downgrade of a newer Gitea |
 | `test_infra.py` | the egress script's content; node preparation order; compose, swarm, k3s setup scripts; verify parsing |
 | `test_demo.py` | workflow generation from `servers.yml`; push commits only changed files; one package token; runner labels and install |
 | `test_checks.py`, `test_cli.py`, `test_cli_commands.py`, `test_config.py`, `test_lab.py`, `test_status.py`, `test_ui.py` | the check runner, every CLI command's wiring and the command table, config errors, the lab's generated files, the dashboard's sync logic, endpoints and same-origin guard |
@@ -42,7 +42,7 @@ What the unit suite covers, by file:
 | `test_workspace.py` | the workspace folder, `AirGappedSystem` and the endpoints worked out from it |
 | `test_proxy.py` | the egress proxy: servers.yml, the tinyproxy files, the seal's one exception, the client settings, the setup order, the needs, the CLI, the checks and the report |
 | `test_docs.py` | the docs hold together: every relative link in every Markdown file resolves (outside code blocks), and every page under `docs/` is in the `mkdocs.yml` navigation, and every navigation entry exists |
-| `test_day_two.py` | backup and restore scripts and order; a Gitea upgrade backs up first; `infra upgrade`; Docker restarts on a version change; host facts parsing and drift; error translation and history sentences; progress steps; the report's verdict; arm64 download names; the arch check on a node; HTTP retries; the new commands' parsing |
+| `test_day_two.py` | backup and restore scripts and order; Docker restarts when the daemon runs other binaries; a restore checks the archive and puts the old data back when it fails (its swap script run by real bash); a Gitea upgrade backs up first; `pki rotate` reaches the egress proxy; `infra upgrade`; Docker restarts on a version change; host facts parsing and drift; error translation and history sentences; progress steps; the report's verdict; arm64 download names; the arch check on a node; HTTP retries; the new commands' parsing |
 
 ## Integration tests
 
