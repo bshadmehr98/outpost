@@ -2,7 +2,7 @@
 
 ## Status
 
-`accepted` (asked for by the maintainer 2026-11-29). Implemented on the branch `fix/cli-and-supply-chain`.
+`implemented, unreleased` (asked for by the maintainer and merged in pull request #9, 2026-11-29).
 
 ## Context
 

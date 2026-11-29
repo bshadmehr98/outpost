@@ -2,7 +2,7 @@
 
 ## Status
 
-`accepted (asked for by the maintainer 2026-11-29)`. Built on the branch `fix/node-config`.
+`implemented, unreleased` (asked for by the maintainer and merged in pull request #7, 2026-11-29).
 
 ## Context
 

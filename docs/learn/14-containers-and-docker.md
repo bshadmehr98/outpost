@@ -259,7 +259,7 @@ every run and restarts only when something changed:
 ```python
     config_changed = host.write(PATH_DOCKER_DAEMON_CONFIG, client_config.docker_daemon_config(node_ip))
     unit_changed = host.write(DOCKER_UNIT_PATH, DOCKER_UNIT)
-    if binaries_replaced or config_changed or unit_changed:
+    if binaries_replaced or daemon != versions.DOCKER or config_changed or unit_changed:
         host.run(RESTART_DOCKER, raise_on_failure=True)
 ```
 

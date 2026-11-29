@@ -2,7 +2,7 @@
 
 ## Status
 
-`accepted` (asked for by the maintainer 2026-11-29). Built on the branch `fix/secrets`.
+`implemented, unreleased` (asked for by the maintainer and merged in pull request #5, 2026-11-29).
 
 ## Context
 

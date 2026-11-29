@@ -115,10 +115,13 @@ rule on every server that proves nothing else is reachable.
 | [`decisions.md`](decisions.md) | the why behind the choices and the lessons learned, and the small implementation decisions (D-NNN) from now on |
 | [`changes/0001-first-release.md`](changes/0001-first-release.md) | the design of the first release, 0.1.0 (implemented) |
 | [`changes/0002-readability-cleanup.md`](changes/0002-readability-cleanup.md) | the cleanup refactor: workspace, `AirGappedSystem`, layers, packages (implemented) |
-| [`changes/0003-agentic-environment.md`](changes/0003-agentic-environment.md) | the rules and tools for working in the repository, and the split of the docs (accepted) |
-| [`changes/0007-node-config-stays-current.md`](changes/0007-node-config-stays-current.md) | `infra setup` applies a changed `daemon.json`, `registries.yaml` or k3s command line and restarts nothing otherwise; agents get `--node-ip`; an upload keeps the package sources Gitea serves (accepted) |
-
-| [`changes/0008-verifications-and-report.md`](changes/0008-verifications-and-report.md) | verifications that prove what they say (exact matches, both halves, the daemon's version) and a stricter report verdict (accepted) |
+| [`changes/0003-agentic-environment.md`](changes/0003-agentic-environment.md) | the rules and tools for working in the repository, and the split of the docs (implemented) |
+| [`changes/0004-seal-at-boot-and-ipv6.md`](changes/0004-seal-at-boot-and-ipv6.md) | the seal starts before the network at boot, the names unit has no boot cycle with cloud-init, and IPv6 is never left open (implemented) |
+| [`changes/0005-secrets-and-file-modes.md`](changes/0005-secrets-and-file-modes.md) | private backups, files 600 from their creation, `put` installs owned by root, the registry token stays on its own `Http` and never follows a redirect, no laptop proxy for the tunnel (implemented) |
+| [`changes/0006-gitea-upgrade-restore-and-rotation.md`](changes/0006-gitea-upgrade-restore-and-rotation.md) | setup never downgrades Gitea, restore checks the archive and puts the old data back on failure, `pki rotate` reaches the egress proxy (implemented) |
+| [`changes/0007-node-config-stays-current.md`](changes/0007-node-config-stays-current.md) | `infra setup` applies a changed `daemon.json`, `registries.yaml` or k3s command line and restarts nothing otherwise; agents get `--node-ip`; an upload keeps the package sources Gitea serves (implemented) |
+| [`changes/0008-verifications-and-report.md`](changes/0008-verifications-and-report.md) | verifications that prove what they say (exact matches, both halves, the daemon's version) and a stricter report verdict (implemented) |
+| [`changes/0009-cli-errors-and-supply-chain.md`](changes/0009-cli-errors-and-supply-chain.md) | a box must list every file and, from elsewhere, be signed; hung ssh ends as an error; `--debug`; sha256 pins for every pinned download and a pinned k3s installer (implemented) |
 | [`history/`](history/README.md) | documents kept as they were when written, such as the cleanup's target map |
 
 A design change starts as a record in `changes/` with status `proposed`, and the maintainer accepts
