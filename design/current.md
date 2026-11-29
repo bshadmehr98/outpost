@@ -533,8 +533,13 @@ Reference: [docs/architecture/egress.md](../docs/architecture/egress.md). Code:
 
 - `seal` builds the chain `OUTPOST` in the `filter` table (ending in REJECT) and again in the
   `security` table (ending in DROP), for `iptables` and, when present, `ip6tables`; then hooks it.
+  When there is no `ip6tables` and IPv6 is on (some interface other than `lo` has
+  `disable_ipv6` = 0), it does all of that for IPv4, then logs it, says what to do on stderr and
+  exits 1, so IPv4 is sealed and the seal step fails ([0004](changes/0004-seal-at-boot-and-ipv6.md)).
 - `open` removes every hook; the chains stay, inert.
-- `status` prints `sealed` when `filter OUTPUT` jumps to the chain (or to `OUTPOST-OUT`), else `open`.
+- `status` prints `sealed` when, for `iptables` and (when present) `ip6tables`, `OUTPUT` (to the
+  chain, or to `OUTPOST-OUT`) and `FORWARD` jump to it in both `filter` and `security`, and IPv6 is
+  not left open as above; `open` when no IPv4 `OUTPUT` hook is there; else `partly sealed`.
 - `seal` and `open` append `<date -Is> <SUDO_USER or root> seal|open <reason>` to
   `/var/log/outpost-egress.log`. Outpost passes the reason as one quoted argument.
 
@@ -565,8 +570,8 @@ Hooks, each inserted at position 1 once (`hook` checks with `-C` first):
 
 The kernel checks `security` after `filter`, and an ACCEPT in `filter` does not skip it, so rules
 Docker, kube-proxy, kube-router or flannel put at the top of `filter FORWARD` cannot let traffic
-out. The text of the script is kept stable: the verification "egress script is the current one"
-greps it for `build_chain $ipt security DROP`.
+out. The verification "egress script is the current one" greps the script for `ipv6_left_open`, a
+line only the current version has; a server running an older script fails it until setup runs again.
 
 ### 8.3 The one exception: the proxy host
 
@@ -623,15 +628,18 @@ Nothing is set on the Docker daemon or the k3s unit: image pulls keep going to G
 
 | unit | ordering |
 |---|---|
-| `outpost-hosts.service` (oneshot) | after `network.target`, `cloud-init.service`, `cloud-final.service`; before `outpost-dns`, `docker`, `k3s`, `k3s-agent`, `gitea` |
-| `outpost-egress.service` (oneshot, `seal boot`) | after `network.target`; before `docker`, `k3s`, `k3s-agent` |
+| `outpost-egress.service` (oneshot, `seal boot`) | `DefaultDependencies=no`; after `local-fs.target`, `systemd-modules-load.service`, `cloud-init-local.service` and the firewall loaders (`firewalld`, `ufw`, `netfilter-persistent`, `iptables`, `ip6tables`, `nftables`); before `network-pre.target` (which it wants), `shutdown.target`, `docker`, `k3s`, `k3s-agent` |
+| `outpost-hosts.service` (oneshot) | after `network.target`, `cloud-init.service`, `cloud-init-network.service` (cloud-init's init stage, which runs `update_etc_hosts`); before `outpost-dns`, `docker`, `k3s`, `k3s-agent`, `gitea` |
 | `outpost-dns.service` | after `network-online.target`; before `docker`, `k3s`, `k3s-agent` |
 | `docker.service` (Outpost's) | after `network-online.target`, `outpost-egress.service` |
 | `outpost-runner.service` | after `network-online.target`, `outpost-egress`, `docker`, `k3s` |
 | `outpost-proxy.service` | after `network-online.target`, `outpost-egress.service` |
 
-So the seal is in place before any container runtime starts, and the `security` table keeps it
-effective whatever the runtimes add later.
+So the seal is in place before any network interface is configured, as Debian's
+`netfilter-persistent.service` is, and the `security` table keeps it effective whatever the
+runtimes add later. `outpost-hosts` is not ordered after `cloud-final.service`: that one is after
+`multi-user.target`, which wants `outpost-hosts`, and the cycle made systemd drop a start job
+([0004](changes/0004-seal-at-boot-and-ipv6.md)).
 
 ## 9. Guarantees
 
@@ -663,10 +671,14 @@ lines of §8.2, ends in REJECT in `filter` and DROP in `security`, and is hooked
 Tests: `tests/test_infra.py::test_egress_script`;
 `tests/integration/test_full_flow.py::test_4_infra_setup_and_verify`, `test_6_egress_toggle`.
 
-**G-4. The seal and the Gitea name come back at boot, before Docker and k3s.**
-Tests: `tests/test_infra.py::test_egress_script` (`Before=docker.service`),
+**G-4. The seal comes back at boot before the network, and the Gitea name before Docker and k3s,
+with no ordering cycle.**
+Tests: `tests/test_egress.py::test_seal_unit_starts_before_the_network`,
+`tests/test_infra.py::test_egress_script` (`Before=docker.service`),
+`test_hosts_unit_runs_after_the_stage_that_rewrites_etc_hosts`,
 `test_compose_setup_configures_node_then_installs_docker_from_gitea` (`outpost-hosts`);
-`tests/integration/test_full_flow.py::test_10_reboot_keeps_the_seal_and_the_apps`.
+`tests/integration/test_full_flow.py::test_10_reboot_keeps_the_seal_and_the_apps`. No test boots
+a cloud image, so the absence of a cycle with cloud-init is checked by reading the units.
 
 **G-5. Containers and pods are sealed too, not only the server itself.** Every runtime has an egress test
 from inside a container or pod.
@@ -824,6 +836,13 @@ nothing of `infra`. No test checks the whole table yet.
 navigation.** Tests: `tests/test_docs.py::test_relative_links_resolve`,
 `test_every_docs_page_is_in_the_navigation`.
 
+**G-28. IPv6 is sealed or off.** A server never reports `sealed` while IPv6 can carry traffic and
+has no rules: without `ip6tables` and with IPv6 on, `seal` fails after sealing IPv4, and `status`
+says `partly sealed`. The verification "ipv6 sealed too" proves it from the kernel's rules.
+Tests: `tests/test_egress.py::test_seal_without_ip6tables_fails_when_ipv6_is_on_and_keeps_ipv4_sealed`,
+`test_seal_without_ip6tables_is_sealed_when_ipv6_is_off`, `test_status_needs_every_hook`,
+`test_ipv6_verification_passes_only_when_ipv6_is_sealed_or_off`.
+
 ## 10. Pinned versions and supported platforms
 
 [../outpost/versions.py](../outpost/versions.py). Bump a version there, then `fetch`, `upload` and
@@ -876,7 +895,10 @@ design:
 - **Root on a server can open the seal.** The log shows it when the script is used.
 - **One Gitea, no HA**; backups are a command, scheduling them is yours.
 - **DNS (port 53) is open to any resolver**, and private ranges are allowed; IPv6 outbound is
-  rejected entirely.
+  rejected entirely, and a server with IPv6 on needs `ip6tables` (or IPv6 off) to be sealed.
+- **The cloud metadata service (`169.254.169.254`) is not allowed.** The seal starts before the
+  network at boot, so cloud-init's network stage cannot reach it after the first boot; most clouds
+  are found in the local stage, which runs first. Add it to a server's `allow:` where a cloud needs it.
 - **Named exceptions are HTTP and HTTPS only, by opt-in**; an allowed name is allowed for every
   workload that opts in. On Rocky, Alma and CentOS Stream tinyproxy is in EPEL, which the rpm
   fetcher does not mirror.

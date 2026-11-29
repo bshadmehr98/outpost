@@ -287,6 +287,16 @@ without this, which is why every check but apt's passed. The URL is now the Gite
 always reached by name, so the two can no longer be equal. Lesson: a proxy's name and the names on
 `NO_PROXY` should not overlap, however harmless it looks.
 
+**A status that checks less than the seal promises.** `outpost-egress status` looked at one IPv4
+hook, and the script sealed IPv6 only when `ip6tables` was installed. A server with IPv6 on and no
+`ip6tables` said `sealed`, and so did the report. The seal unit, meanwhile, was ordered after the
+network, and the names unit after `cloud-final.service`, which made a boot-order cycle on every cloud
+image that the lab, with no cloud-init, never showed. Fixed in
+[0004](changes/0004-seal-at-boot-and-ipv6.md). Lessons: a status checks every part of the promise,
+and a missing tool is a failure, not a smaller job; an `After=` on a unit you do not own depends on
+that unit's own ordering, so read its file; copy a firewall's boot order from the distro's own
+firewall units.
+
 ## Implementation decisions
 
 From now on, a small choice made while building, where the design leaves a question open, gets a

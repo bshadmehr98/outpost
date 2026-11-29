@@ -23,7 +23,11 @@ Things Outpost does not do, on purpose or not yet.
   once on a sealed node. One edited line per Dockerfile is the price of knowing where every
   image comes from.
 - **IPv6** outbound is rejected entirely when sealed; Gitea is reached over IPv4. The egress
-  proxy's exception is IPv4 only too.
+  proxy's exception is IPv4 only too. A server with IPv6 on needs `ip6tables` to be sealed; without
+  it the seal step fails (IPv4 is sealed) until you install it or turn IPv6 off.
+- **The cloud metadata service** (`169.254.169.254`) is not reachable from a sealed server, also at
+  boot: the seal starts before the network. cloud-init's local stage, which most clouds use, runs
+  before it; where a cloud needs the metadata service later, add the address to the server's `allow:`.
 - **Named exceptions are HTTP and HTTPS only, and opt-in.** The [egress proxy](../architecture/proxy.md)
   lets programs that set `HTTPS_PROXY` reach the names in `egress_proxy.allow` over CONNECT to 443
   (or plain HTTP on 80). No SMTP, no other ports, no UDP; no transparent interception, so a program

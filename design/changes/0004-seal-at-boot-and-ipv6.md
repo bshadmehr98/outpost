@@ -2,7 +2,7 @@
 
 ## Status
 
-`accepted` (asked for by the maintainer, 2026-11-29). Built on the branch `fix/seal`.
+`accepted (asked for by the maintainer 2026-11-29)`. Built on the branch `fix/seal`.
 
 ## Context
 
@@ -191,10 +191,12 @@ interfaces get) has `/proc/sys/net/ipv6/conf/<if>/disable_ipv6` equal to 0. A ke
 has no such files and counts as off.
 
 ```bash
-ipv6_left_open() {  # IPv6 is on and there is no ip6tables to seal it
+IPV6_CONF=/proc/sys/net/ipv6/conf
+
+ipv6_left_open() {  # IPv6 is on (on an interface other than lo) and there is no ip6tables to seal it
   [ "$TOOLS" = iptables ] || return 1
   local f
-  for f in /proc/sys/net/ipv6/conf/*/disable_ipv6; do
+  for f in $IPV6_CONF/*/disable_ipv6; do
     case $f in */lo/*) continue ;; esac
     if [ -e "$f" ] && [ "$(cat "$f")" = 0 ]; then return 0; fi
   done
@@ -294,8 +296,12 @@ Unit tests (`FakeHost`, and the generated script run by bash with stub `iptables
   stub tools that report which hooks exist, plain and on the proxy host.
 - `tests/test_infra.py::test_hosts_unit_runs_after_the_stage_that_rewrites_etc_hosts`: the
   `outpost-hosts` unit is after `cloud-init-network.service`, not after `cloud-final.service`.
-- `tests/test_infra.py::test_node_verifications_prove_ipv6_and_the_boot_order`: the two new
-  verifications, and the "current script" grep matches the new script only.
+- `tests/test_egress.py::test_seal_with_ip6tables_seals_ipv6_whatever_its_setting`.
+- `tests/test_egress.py::test_ipv6_verification_passes_only_when_ipv6_is_sealed_or_off`: the new
+  verification run under bash against the same stubs, plain and on the proxy host, with and
+  without `ip6tables`.
+- `tests/test_egress.py::test_the_current_script_check_matches_only_the_new_script`: the "current
+  script" grep and the boot-order verification.
 
 Integration (run by the maintainer in CI): `test_10_reboot_keeps_the_seal_and_the_apps` covers the
 reboot; the lab's containers have `ip6tables`, so the refusal path is unit-tested only.
