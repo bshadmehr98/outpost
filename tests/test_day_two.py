@@ -305,6 +305,58 @@ def test_docker_install_restarts_the_daemon_on_a_version_change():
     )
 
 
+# -- pki rotate -------------------------------------------------------------------
+
+
+@pytest.fixture
+def rotating(workspace_dir, monkeypatch):
+    """A system whose Gitea and dev infrastructure are set up; the steps of rotate record their order."""
+    from outpost import rotate_ca
+
+    (workspace_dir / "servers.yml").write_text(
+        "gitea: {host: gitea-1, name: gitea.internal, ip: 10.0.0.5}\n"
+        "infrastructures:\n  dev: {type: compose, nodes: [dev-1]}\n"
+        "egress_proxy: {host: proxy-1, allow: [api.twilio.com]}\n"
+    )
+    system = AirGappedSystem.load(workspace_dir)
+    system.write_state("gitea", {"name": "gitea.internal", "ip": "10.0.0.5"})
+    system.write_state("infra-dev", {"type": "compose"})
+    monkeypatch.setattr(outpost.system, "Host", lambda alias, config_file=None: FakeHost(alias))
+    ran = []
+    monkeypatch.setattr(rotate_ca.gitea, "setup", lambda system, log=print: ran.append("gitea setup"))
+    monkeypatch.setattr(rotate_ca, "_push_config_image", lambda system, log: ran.append("config image"))
+    monkeypatch.setattr(rotate_ca, "set_up_infra", lambda system, infra, log=print: ran.append(infra.name) or True)
+    monkeypatch.setattr(rotate_ca, "set_up_egress_proxy", lambda system, log=print: ran.append("proxy setup"))
+    monkeypatch.setattr(rotate_ca, "verify_egress_proxy", lambda system, log=print: ran.append("proxy verify") or True)
+    return system, ran
+
+
+def test_rotate_sets_up_a_proxy_on_its_own_host_again(rotating):
+    """proxy setup wrote the old CA to proxy-1, which is no node of an infrastructure: rotation must reach it."""
+    from outpost.rotate_ca import rotate
+
+    system, ran = rotating
+    system.write_state("proxy", {"host": "proxy-1", "ip": "10.0.0.40"})
+    messages = []
+    assert rotate(system, log=messages.append)
+    assert ran == ["gitea setup", "config image", "proxy setup", "proxy verify", "dev"]
+    steps = [m for m in messages if isinstance(m, str) and m.startswith("==> ")]
+    assert [s.split()[1] for s in steps] == ["[1/4]", "[2/4]", "[3/4]", "[4/4]"]
+    assert "egress proxy on proxy-1" in steps[2]
+
+
+def test_rotate_without_a_proxy_has_three_steps(rotating):
+    """No state/proxy.json: proxy setup never ran, so there is nothing of it to rotate."""
+    from outpost.rotate_ca import rotate
+
+    system, ran = rotating
+    messages = []
+    assert rotate(system, log=messages.append)
+    assert ran == ["gitea setup", "config image", "dev"]
+    steps = [m.split()[1] for m in messages if isinstance(m, str) and m.startswith("==> ")]
+    assert steps == ["[1/3]", "[2/3]", "[3/3]"]
+
+
 # -- host facts -------------------------------------------------------------------
 
 
