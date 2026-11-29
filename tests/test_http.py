@@ -62,3 +62,57 @@ def test_a_file_body_is_streamed_with_its_length(busy_server, tmp_path):
     response = Http(url).request("PUT", "/blob", data=blob)
     assert response.status == 503 and seen == [("PUT", 3_000_000, "3000000")]
     assert Http(url).request("PUT", "/blob", data=blob).body == blob.read_bytes()
+
+
+# -- the laptop's proxy -----------------------------------------------------------------
+
+
+def start_recording_server() -> tuple[str, list[str], HTTPServer]:
+    """A server that answers 200 to every GET and notes the path it was asked for. As a proxy, it is asked
+    for the whole URL ("http://mirror.example/simple/")."""
+    paths: list[str] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):  # noqa: N802  the name http.server calls
+            paths.append(self.path)
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"ok")
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return f"http://127.0.0.1:{server.server_port}", paths, server
+
+
+@pytest.fixture
+def laptop_proxy(monkeypatch):
+    """HTTP_PROXY and HTTPS_PROXY point at a recording server, and nothing is in NO_PROXY."""
+    url, paths, server = start_recording_server()
+    for name in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
+        monkeypatch.setenv(name, url)
+    for name in ("NO_PROXY", "no_proxy"):
+        monkeypatch.delenv(name, raising=False)
+    yield paths
+    server.shutdown()
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "localhost"])
+def test_the_tunnel_on_this_machine_never_goes_through_the_laptops_proxy(laptop_proxy, host):
+    """Gitea's API is reached through an ssh tunnel on 127.0.0.1; a corporate proxy cannot reach it."""
+    url, paths, server = start_recording_server()
+    try:
+        tunnel = url.replace("127.0.0.1", host)
+        assert Http(tunnel).get("/api/v1/version", ok=(200,)).text == "ok"
+    finally:
+        server.shutdown()
+    assert paths == ["/api/v1/version"] and laptop_proxy == []
+
+
+def test_mirrors_go_through_the_laptops_proxy(laptop_proxy):
+    """fetch behind a corporate proxy: requests to mirrors go to the proxy the laptop names."""
+    assert Http().get("http://mirror.example/simple/", ok=(200,)).text == "ok"
+    assert laptop_proxy == ["http://mirror.example/simple/"]
