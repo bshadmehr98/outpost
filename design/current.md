@@ -71,7 +71,7 @@ The workspace is the database. There is no other store, no daemon and no lock.
 - `Workspace` ([../outpost/workspace.py](../outpost/workspace.py)) is the folder. Every name in the
   layout is a constant there, joined to the root by a property (`workspace.box_dir`). It reads and
   writes state (`read_state`, `write_state`: sorted, indented JSON) and secrets (`read_secret`,
-  `write_secret`: mode 600). `Workspace.open(root)` needs a `servers.yml`;
+  `write_secret`: mode 600 from the file's creation). `Workspace.open(root)` needs a `servers.yml`;
   `Workspace.create(target)` copies the template and keeps files that are already there.
 - `AirGappedSystem` ([../outpost/system.py](../outpost/system.py)) is the one context object every
   command gets. It holds and reads; it decides nothing.
@@ -271,7 +271,10 @@ them. Runners belong to the organisation, which is why the API token needs no ad
    folder (paths that would land outside it are refused).
 2. **Signature**: valid goes on; invalid stops with an error; no `manifest.sig`, or no
    `pki/box.pub`, prints a `warning:` line and goes on.
-3. Work out the Gitea and proxy endpoints; open the ssh tunnel to the Gitea server's port 443.
+3. Work out the Gitea and proxy endpoints; open the ssh tunnel to the Gitea server's port 443. Calls
+   to the tunnel (on 127.0.0.1) never use the laptop's `HTTP(S)_PROXY`; `fetch` does. The API client
+   sends Basic auth with the API token; the container registry works on its own copy of that `Http`,
+   so its bearer token never reaches an API call.
 4. **Manifest**: every file listed must be there with its sha256, before anything is sent.
 5. Upload the kinds in this order: files, pypi, npm, apt, apk, rpm, images. Gitea answers 409 for a
    file it has; that counts as "already there". An image counts as uploaded only when Gitea got a new
@@ -443,7 +446,7 @@ and [../outpost/egress.py](../outpost/egress.py).
 
 | path | what |
 |---|---|
-| `/usr/local/bin/gitea` | the pinned binary, from the box (0755) |
+| `/usr/local/bin/gitea` | the pinned binary, from the box (0755, `root:root`) |
 | `/etc/gitea/app.ini` | written once (0640, `git:git`): HTTPS on 443 with the certificate below, `OFFLINE_MODE`, SQLite at `/var/lib/gitea/data/gitea.db`, packages and Actions on (no size limits), registration off, built-in ssh on 2222, LFS on |
 | `/etc/gitea/gitea.crt`, `/etc/gitea/gitea.key` | Gitea's certificate and key (the key 0640, `root:git`) |
 | `/var/lib/gitea/{custom,data,log}` | the data; the user `git` owns it |
@@ -451,7 +454,7 @@ and [../outpost/egress.py](../outpost/egress.py).
 | `/usr/local/sbin/outpost-hosts`, `outpost-hosts.service` | keeps `<ip> <gitea name>` in `/etc/hosts` at every boot |
 | `/usr/local/sbin/outpost-egress`, `outpost-egress.service`, `/var/log/outpost-egress.log` | the seal (§8) |
 | the `git` package | installed with apt or dnf when missing |
-| `/var/tmp/outpost-backups/` | backup and restore archives, removed after the copy (unless `--keep-on-server`) |
+| `/var/tmp/outpost-backups/` | backup and restore archives, removed after the copy (unless `--keep-on-server`); the folder 0700 and owned by the ssh user, each archive 0600 |
 | `/var/lib/gitea/data.before-restore-<stamp>` | the data a restore replaced |
 
 With the egress proxy on the Gitea server, also §7.3.
@@ -730,9 +733,11 @@ Tests: `tests/test_gitea_setup.py::test_the_token_is_never_on_a_command_line`,
 `test_token_works_hands_curl_the_header_on_stdin`, `test_admin_password_never_on_a_command_line`;
 `tests/test_demo.py::test_runner_labels_and_install` (no `--token`).
 
-**G-14. Secrets stay in `secrets/`, mode 600.** No state file, log line, error message or report
+**G-14. Secrets stay in `secrets/`, mode 600 from their creation.** A secret file is never more open
+than 600, not even before its value is written. No state file, log line, error message or report
 holds a token, password or key.
-Tests: `tests/test_workspace.py::test_state_and_secrets` (mode 600); `tests/test_box.py::test_signing`
+Tests: `tests/test_workspace.py::test_state_and_secrets` (mode 600),
+`test_a_secret_is_600_before_its_value_is_written`; `tests/test_box.py::test_signing`
 (the box key is 600). That no state file, log or report holds a secret: no test yet.
 
 **G-15. A box is checked before anything is uploaded.** Every file must match the manifest's
@@ -823,6 +828,22 @@ nothing of `infra`. No test checks the whole table yet.
 **G-27. Every relative link in the Markdown resolves, and every page of `docs/` is in the site's
 navigation.** Tests: `tests/test_docs.py::test_relative_links_resolve`,
 `test_every_docs_page_is_in_the_navigation`.
+
+**G-28. Files with secrets on a server are only for root and the ssh user, from their first byte;
+a token goes only where it belongs.** `Host.write` makes a new file 600 before its content (then
+`chmod`s it to the mode asked); `Host.put` stages in a fresh `mktemp -d` folder of the ssh user and
+installs the file `root:root` with its mode before it is moved into place; Gitea's backup folder is
+0700 for the ssh user and its archives 0600 (and 0600 on the laptop). The registry's bearer token
+stays on the registry's own `Http`, and calls to the tunnel on 127.0.0.1 never go through the
+laptop's proxy.
+Tests: `tests/test_ssh.py::test_write_never_creates_the_file_more_open_than_600`,
+`test_put_stages_in_a_private_folder_and_installs_owned_by_root`,
+`test_put_removes_the_staging_folder_when_scp_fails`;
+`tests/test_day_two.py::test_backup_folder_and_archive_are_private_to_the_ssh_user`,
+`test_restore_moves_current_data_aside_and_checks_the_token`;
+`tests/test_gitea_client.py::test_api_calls_after_an_image_push_keep_basic_auth`;
+`tests/test_http.py::test_the_tunnel_on_this_machine_never_goes_through_the_laptops_proxy`,
+`test_mirrors_go_through_the_laptops_proxy`.
 
 ## 10. Pinned versions and supported platforms
 

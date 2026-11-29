@@ -38,7 +38,8 @@ folder, made 755, and `put` leaves it 644.
 
 **Decision.** Option 3. The archive is written under `umask 077`, so it is 600 from its first byte,
 then given to the ssh user. The restore archive goes through `put` (see 5), which leaves it
-`root:root 0600` in the same private folder.
+`root:root 0600` in the same private folder. The laptop's copy in `backups/` is made 0600 as well
+(scp already copies the server's 600; the `chmod` makes it so whatever wrote the file).
 
 ## 2. The registry token leaks into later Gitea API calls
 
@@ -160,7 +161,7 @@ are closed by the folder's new mode; remove them by hand if they are not needed.
 ## Tests
 
 - 1: `tests/test_day_two.py::test_backup_folder_and_archive_are_private_to_the_ssh_user`,
-  `test_restore_stages_the_archive_privately`.
+  `test_restore_moves_current_data_aside_and_checks_the_token` (the private folder, `put` with 0600).
 - 2: `tests/test_gitea_client.py::test_api_calls_after_an_image_push_keep_basic_auth`.
 - 3: `tests/test_ssh.py::test_write_never_creates_the_file_more_open_than_600`;
   `tests/test_workspace.py::test_a_secret_is_600_before_its_value_is_written`.

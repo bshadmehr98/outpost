@@ -63,6 +63,7 @@ All notable changes to Outpost. The format follows Keep a Changelog; versions fo
 - `outpost hosts` works on servers without `PRETTY_NAME` in `/etc/os-release`, or without the file at all.
 - `outpost report` no longer fails when the ssh config file named in `servers.yml` is missing.
 - `Host.ip()` on a server without `hostname -I` read a fixed word of `ip route get`, which is wrong when the default route has no gateway (`1.0.0.0 dev eth0 src ...`); it now takes the word after `src`.
+- `upload`, `gitea setup` and the demo push work behind a laptop proxy without `NO_PROXY`: requests to the ssh tunnel on 127.0.0.1 never go through `HTTPS_PROXY`. `fetch` still uses the laptop's proxy.
 - The ssh config file is chosen once, when `servers.yml` is read, and that fails at once on a missing file, or when `ssh_config:` in `servers.yml` and `OUTPOST_SSH_CONFIG` name two different files, instead of every ssh call failing later with exit 255 as if the server were down. The dashboard shows such a file as a message.
 
 - `outpost upload` failed at the first image with `NAME_INVALID`: the first version of the one-organisation layout joined owner and image as `library--python`, which the OCI spec allows but Gitea's own name rule (one `.`, `_` or `-` between alphanumerics) rejects. Images now use the nested path `pkgs/library/python`, checked against a real Gitea in the integration suite.
@@ -77,6 +78,10 @@ All notable changes to Outpost. The format follows Keep a Changelog; versions fo
 - The Gitea API token is no longer on a `curl` command line on the Gitea server, where `ps` shows it to every user: it goes on stdin.
 - The Gitea admin password is no longer on `gitea admin user create --password` during the first setup: Gitea makes a random one (`--random-password`), and a password already in `secrets/gitea-admin-password` is set back through the admin API by a `curl` that reads its request on stdin.
 - The runner's registration token is no longer on `gitea-runner register`'s command line; it is passed in `GITEA_RUNNER_REGISTRATION_TOKEN`.
+- Gitea backups are readable only by root and the ssh user: `/var/tmp/outpost-backups` is 0700 and owned by the ssh user, archives are 0600 from their first byte (also with `--keep-on-server`), the restore archive is `root:root` 0600, and the laptop's copy is 0600. They were 644 in a 755 folder, readable by every user on the Gitea server.
+- The registry's bearer token no longer reaches later Gitea API calls: the registry gets its own copy of the client's `Http`, which kept the token after an image push and sent it instead of the API token.
+- A file `Host.write` creates (`app.ini`, `gitea.key`, proxy settings) and a secret in `secrets/` are 600 from their creation; they had the default mode (often 644) until their `chmod`.
+- `Host.put` stages the file in a fresh private folder (`mktemp -d`, the ssh user's, mode 700) instead of the predictable `/tmp/outpost-<name>`, and installs it `root:root`; with a sudo login the file kept the ssh user as its owner.
 - The dashboard refuses requests from other web pages: a non-GET request with a foreign `Origin`, a POST or JSON PUT without `Content-Type: application/json`, and any request whose `Host` is not 127.0.0.1 or localhost (which also blocks DNS rebinding) get 403.
 - `backups/`, which holds Gitea's keys, secrets and database, was removed from the repository's history and is in `.gitignore`.
 
