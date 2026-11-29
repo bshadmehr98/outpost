@@ -215,7 +215,7 @@ def test_docker_install_restarts_the_daemon_on_a_version_change():
 
     ctx = NodeContext(gitea=GiteaEndpoint("gitea.internal", "10.0.0.5", "pkgs"), ca_pem="CA", arch="amd64")
     host = FakeHost(responses=[(r"docker --version", "Docker version 29.0.0, build x")])
-    node.install_docker(host, ctx, log=lambda *_: None)
+    node.install_docker(host, ctx, "10.0.0.11", log=lambda *_: None)
     assert any("systemctl restart docker" in s for s in host.scripts) and not any(
         "enable --now docker" in s for s in host.scripts
     )

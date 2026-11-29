@@ -37,7 +37,7 @@ def test_client_files_point_everything_at_gitea():
     image = client_config.config_image_files(G, "CA", "KEY", ["bookworm"])
     assert image["/etc/apt/sources.list.d/debian.sources"][0].startswith(b"# Disabled by Outpost")
     host = client_config.node_files(G, "CA", "10.0.0.11")
-    daemon = json.loads(host["/etc/docker/daemon.json"])
+    daemon = json.loads(client_config.docker_daemon_config("10.0.0.11"))
     assert (
         daemon == {"dns": ["10.0.0.11"]} and "registry-mirrors" not in daemon
     )  # images are named by their Gitea copy, nothing is rewritten
@@ -294,6 +294,25 @@ def test_compose_setup_skips_installed_docker():
     )
     compose.setup(CTX, [host])
     assert not host.ran("docker.tgz")
+
+
+def test_docker_restarts_only_when_its_config_changed():
+    """daemon.json is read only when dockerd starts: a new node address must restart it, and a run
+    with nothing changed must not (it would restart every container)."""
+    host = FakeHost(
+        "dev-1",
+        responses=[(r"api/v1/version", "ok"), (r"docker --version", f"Docker version {versions.DOCKER}, build x")],
+    )
+    compose.setup(CTX, [host], log=lambda *_: None)
+    assert json.loads(host.files[client_config.PATH_DOCKER_DAEMON_CONFIG]) == {"dns": ["10.0.0.11"]}
+    host.scripts.clear()
+    compose.setup(CTX, [host], log=lambda *_: None)
+    assert not host.ran("systemctl restart docker")
+    host._facts["ip"] = "10.0.0.12"
+    host.scripts.clear()
+    compose.setup(CTX, [host], log=lambda *_: None)
+    assert json.loads(host.files[client_config.PATH_DOCKER_DAEMON_CONFIG]) == {"dns": ["10.0.0.12"]}
+    assert host.ran("systemctl restart docker") and not host.ran("docker.tgz")
 
 
 def test_unreachable_gitea_is_a_clear_error():
