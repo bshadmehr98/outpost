@@ -119,15 +119,17 @@ def swap_data_script(stamp: str) -> str:
     When a step fails (a tar that stops half way, a full disk), the trap puts the old data and config
     back and starts Gitea, as the backup's trap starts it again.
     """
-    return (
-        put_back_old_data_script(stamp) + f"trap 'status=$?; rm -f {RESTORE_ARCHIVE}; "
-        "if [ $status -ne 0 ]; then put_back_old_data; fi' EXIT\n"
+    on_exit_remove_archive_and_put_back_on_failure = (
+        f"trap 'status=$?; rm -f {RESTORE_ARCHIVE}; if [ $status -ne 0 ]; then put_back_old_data; fi' EXIT\n"
+    )
+    swap = (
         "systemctl stop gitea\n"
         f"cp -a {CONF_DIR} {CONF_DIR}.before-restore-{stamp}\n"
         f"if [ -d {DATA_DIR} ]; then mv {DATA_DIR} {DATA_DIR}.before-restore-{stamp}; fi\n"
         f"tar -xzf {RESTORE_ARCHIVE} -C /\n"
         f"chown -R git:git /var/lib/gitea && chown git:git {CONF_DIR}/app.ini && chmod 640 {CONF_DIR}/app.ini\n"
     )
+    return put_back_old_data_script(stamp) + on_exit_remove_archive_and_put_back_on_failure + swap
 
 
 def put_back_old_data_script(stamp: str) -> str:
