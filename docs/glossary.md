@@ -127,6 +127,8 @@ Where an old word is still left in the code, the entry says so, and which word w
 **seal**
 : Block a server's outbound internet with iptables, but keep Gitea, private networks and DNS
   reachable. A server that is sealed is **sealed**; **open** is the opposite (`outpost egress`).
+  **partly sealed** is what `outpost-egress status` says when only some of the seal's hooks are in
+  place, or IPv6 is on with nothing to seal it; it counts as not sealed.
   **egress** is the outbound traffic that the seal blocks; use it in names (`egress.py`,
   `outpost-egress`), and **seal** for the action.
 

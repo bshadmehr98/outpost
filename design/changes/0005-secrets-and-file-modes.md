@@ -149,7 +149,7 @@ download through a real 307 to a second server, which must see no `Authorization
   bearer token.
 - `outpost upload`, `gitea setup` and `demo push` work behind a laptop proxy without `NO_PROXY`;
   `fetch` still goes through it.
-- G-14 now has a test for the creation moment; a new guarantee, G-28, covers file modes on servers.
+- G-14 now has a test for the creation moment; a new guarantee, G-29, covers file modes on servers.
 
 ## Risks
 

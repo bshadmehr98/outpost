@@ -8,9 +8,9 @@ Gitea, and cannot get anything from outside Gitea.** This page is the precise ve
 | claim | how it is enforced | how you check |
 |---|---|---|
 | A node can build and run with the internet off | every client is configured to use Gitea, and the box held everything the build needed | `outpost check`, and the demo's build-time probe |
-| A node cannot reach the public internet | iptables `OUTPUT` and `FORWARD` reject, with a `security`-table drop as backstop | verify: `public internet rejected`, `routed traffic sealed too`; the demo page's live probe |
+| A node cannot reach the public internet | iptables `OUTPUT` and `FORWARD` reject, with a `security`-table drop as backstop; the same for IPv6 with `ip6tables`, and without it the seal fails unless IPv6 is off | verify: `public internet rejected`, `routed traffic sealed too`, `ipv6 sealed too`; the demo page's live probe |
 | Containers and pods are sealed too | the same chains on `FORWARD` and `DOCKER-USER`, evaluated for routed traffic | verify: `routed traffic sealed too`, `container egress hooked`; `hello-python` and `hello-k3s` checks |
-| The seal survives a reboot | a oneshot systemd unit before Docker and k3s | verify: `egress seal survives reboot` |
+| The seal survives a reboot | a oneshot systemd unit before the network (`network-pre.target`), so before Docker and k3s | verify: `egress seal survives reboot`, `egress seal starts before the network` |
 | Every exception is written down | `allow:` in `servers.yml`; node-to-node addresses and the egress proxy's address added automatically | `iptables -S OUTPOST` on the node |
 | A named exception reaches only its names, and only for programs that ask | the egress proxy's allow list (tinyproxy `FilterDefaultDeny`), the seal's single owner exception for user `outpost-proxy` on TCP 443 and 80 on the proxy host only; programs without `HTTPS_PROXY` still hit the seal ([named exceptions](proxy.md)) | `outpost proxy verify`; every node's verify: `proxy refuses unknown names`; the `hello-proxy` checks; `/var/log/tinyproxy/tinyproxy.log` |
 | Every time the internet was opened is logged | the egress script appends to `/var/log/outpost-egress.log` | a node's seal status and egress log in the dashboard, or `cat` the file |
