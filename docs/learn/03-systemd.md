@@ -189,8 +189,13 @@ unit, from [`egress.py`](../../outpost/egress.py):
 ```python
 UNIT = f"""[Unit]
 Description=Outpost egress seal (block outbound internet at boot)
-After=network.target
+DefaultDependencies=no
+Wants=network-pre.target local-fs.target systemd-modules-load.service
+After=local-fs.target systemd-modules-load.service
+After=cloud-init-local.service firewalld.service ufw.service netfilter-persistent.service iptables.service ip6tables.service nftables.service
+Before=network-pre.target shutdown.target
 Before=docker.service k3s.service k3s-agent.service
+Conflicts=shutdown.target
 
 [Service]
 Type=oneshot
@@ -201,6 +206,28 @@ RemainAfterExit=yes
 WantedBy=multi-user.target
 """
 ```
+
+The `[Unit]` lines are copied from Debian's own firewall loader, `netfilter-persistent.service`, and
+each one has a job:
+
+- `DefaultDependencies=no`. A normal service is implicitly `After=basic.target`, which is late: on a
+  cloud image, cloud-init's network stage sits before `sysinit.target` and after the network, so the
+  seal could never come before the network with the defaults. Without them, the unit says itself what
+  it needs: the filesystems (`local-fs.target`: the script and its log are on disk) and the netfilter
+  modules (`systemd-modules-load.service`). `/run`, where `iptables` keeps its lock, is mounted by
+  systemd before any unit runs.
+- `Before=network-pre.target`, and `Wants=` it. `network-pre.target` is a passive target: nothing
+  reaches it unless a unit wants it, and the network services (systemd-networkd, NetworkManager,
+  ifupdown) are ordered after it. So the seal is in before any interface is configured, and nothing can
+  connect out before it.
+- `After=` the other firewall loaders and `cloud-init-local.service`. They too run before
+  `network-pre.target`; ordering after them keeps what ran before the seal with the old unit running
+  before it still. A loader that flushes every rule (firewalld with the iptables backend, or an
+  `nftables.conf` that starts with `flush ruleset`) would otherwise remove the seal it ran after. An
+  `After=` on a unit that is not installed orders against nothing.
+- `Before=shutdown.target` and `Conflicts=shutdown.target`: what the default dependencies would have
+  added, so the unit is stopped cleanly at shutdown. There is no `ExecStop`, so stopping it leaves the
+  rules in.
 
 `oneshot` is the important word. Because systemd waits for a oneshot command to *finish* before it
 starts the units ordered after it, `Before=docker.service` means Docker starts only once the seal is
@@ -261,13 +288,21 @@ a daemon that crashes at once the second it needs to crash, so `is-active` sees 
 `outpost-hosts` in [`hostsfile.py`](../../outpost/hostsfile.py) has the longest ordering lines:
 
 ```python
-After=network.target cloud-init.service cloud-final.service
+After=network.target cloud-init.service cloud-init-network.service
 Before=outpost-dns.service docker.service k3s.service k3s-agent.service gitea.service
 ```
 
-It must run after whatever rewrites `/etc/hosts` at boot (cloud-init) and before everything that reads
-the Gitea name. On a server without cloud-init, `After=cloud-init.service` orders against nothing, as
-explained above. Chapter [05](05-files-the-system-rewrites.md) is about why this unit exists.
+It must run after whatever rewrites `/etc/hosts` at boot and before everything that reads the Gitea
+name. In cloud-init that is the module `update_etc_hosts`, which runs in the init stage:
+`cloud-init.service`, renamed `cloud-init-network.service` in cloud-init 24.3, so the line names both.
+On a server without cloud-init, or with only one of the two names, the others order against nothing,
+as explained above.
+
+It used to say `cloud-final.service` too, and that was a cycle. `cloud-final.service` is
+`After=multi-user.target`; `outpost-hosts` is `WantedBy=multi-user.target`, and a target is ordered
+after the units it wants. So `outpost-hosts` waited for `cloud-final`, which waited for
+`multi-user.target`, which waited for `outpost-hosts`. systemd breaks a cycle by deleting one start
+job from the boot, and says so only in the journal ("Found ordering cycle"). Chapter [05](05-files-the-system-rewrites.md) is about why this unit exists.
 
 ### Masking the package's unit
 
@@ -372,6 +407,13 @@ every boot, ordered after cloud-init and before CoreDNS, Docker, k3s and Gitea, 
 the unit is enabled. Lesson: "anything a node must have at boot needs a unit, not a one-time edit, and
 the reboot test belongs in the suite."
 
+**A cycle hides in the journal.** `outpost-hosts` was ordered after `cloud-final.service`, which is
+after `multi-user.target`, which wants `outpost-hosts`. On every cloud image that was an ordering cycle,
+and systemd deleted a start job to boot at all: maybe `outpost-hosts`, maybe something else. The lab
+has no cloud-init, so the tests never saw it. The fix, and how the stage that rewrites `/etc/hosts` was
+found, are in [change 0004](../../design/changes/0004-seal-at-boot-and-ipv6.md). Lesson: an `After=`
+on a unit you do not own is a promise about *its* ordering too; read its unit file first.
+
 **Ordering is not ownership.** The seal unit is ordered before k3s, and still a fresh k3s node leaked:
 k3s starts after the seal, and its networking components insert their own rules at the top of the
 firewall chain the seal had hooked. The lab had passed only because it was re-sealed with k3s already
@@ -391,14 +433,17 @@ upgrade, and Outpost's tinyproxy, running as `outpost-proxy`, then could not ope
    then guarantee? What would `systemctl is-active outpost-egress` print after boot? Undo it, and add an
    assertion to `test_egress_script` in [`tests/test_infra.py`](../../tests/test_infra.py) that keeps
    `Type=oneshot` in the unit.
-2. **The first seconds of boot.** The seal unit is `After=network.target`, so the network may come up
-   before the seal is applied. Look up `network-pre.target` in `man systemd.special`. What would
-   `Wants=network-pre.target` and `Before=network-pre.target` change? What would they cost, given that
-   the script needs `iptables` and nothing else? Write down your answer before you change anything.
-3. **An ordering cycle?** On an Ubuntu cloud image, run `systemctl cat cloud-final.service` and look for
-   `After=multi-user.target`. `outpost-hosts` is `After=cloud-final.service` and `Before=docker.service`,
-   and Docker is wanted by `multi-user.target`. Draw the chain. Is it a cycle? How would you find out on
-   a real server (`journalctl -b | grep -i cycle`, `systemd-analyze verify`)?
+2. **The first seconds of boot.** The seal unit used to be `After=network.target`, so the network could
+   come up before the seal was applied. Read [change 0004](../../design/changes/0004-seal-at-boot-and-ipv6.md)
+   and the unit above. Remove `DefaultDependencies=no` in your head: which implicit `After=` comes back,
+   and on a Debian cloud image, where `cloud-init-network.service` is `Before=sysinit.target` and
+   `After=networking.service`, which chain of units would then form a cycle? Check your answer on a
+   lab node with `systemd-analyze verify /etc/systemd/system/outpost-egress.service`.
+3. **Find a cycle.** Write, on a lab node, a oneshot unit `a.service` with `After=b.service`, and
+   `b.service` with `After=a.service`, both `WantedBy=multi-user.target`. Enable them,
+   `docker restart lab-node-1`, and find what systemd did with `journalctl -b | grep -i cycle`. Which
+   job did it delete? Then compare the old `outpost-hosts` lines in change 0004 with
+   `systemctl cat cloud-final.service` on a cloud image, and draw the chain that made it a cycle.
 4. **A unit for a check.** Write, by hand on a lab node, a oneshot unit that runs
    `curl --cacert /etc/outpost/ca.crt -fsS https://gitea.lab/api/v1/version` at boot,
    `After=outpost-hosts.service`. Enable it, `docker restart lab-node-1`, and read its result with

@@ -310,12 +310,14 @@ LOG=/var/log/outpost-egress.log
 CHAIN=OUTPOST
 TOOLS=iptables
 command -v ip6tables >/dev/null 2>&1 && TOOLS="iptables ip6tables"
+IPV6_CONF=/proc/sys/net/ipv6/conf
 ```
 
 `set -e`: stop at the first failing command. `ALLOW` is `PRIVATE_NETS` followed by the
 infrastructure's `allow:` list, the addresses of its nodes (when it has more than one) and the egress
 proxy's address (when it has its own server), with repeats removed (chapter 06). `TOOLS` is
-IPv4 always, plus IPv6 when `ip6tables` exists.
+IPv4 always, plus IPv6 when `ip6tables` exists. `IPV6_CONF` is where the kernel keeps a folder per
+interface with its IPv6 settings; the script reads it below to tell whether IPv6 is on.
 
 ```bash
 log() { echo "$(date -Is) ${SUDO_USER:-root} $*" >> "$LOG"; }
@@ -390,6 +392,37 @@ position 1. `unhook`: delete the jump as long as one exists. Both are safe to ru
 leaves the jump where it is. With the `security` copy, its place in `filter` no longer matters.
 
 ```bash
+output_hooked() { $1 -t $2 -C OUTPUT -j $CHAIN 2>/dev/null; }
+
+ipv6_left_open() {  # IPv6 is on (on an interface other than lo) and there is no ip6tables to seal it
+  [ "$TOOLS" = iptables ] || return 1
+  local f
+  for f in $IPV6_CONF/*/disable_ipv6; do
+    case $f in */lo/*) continue ;; esac
+    if [ -e "$f" ] && [ "$(cat "$f")" = 0 ]; then return 0; fi
+  done
+  return 1
+}
+
+sealed_everywhere() {  # every hook "seal" puts in is there, and IPv6 is sealed or off
+  local ipt t
+  for ipt in $TOOLS; do
+    for t in filter security; do
+      output_hooked $ipt $t && $ipt -t $t -C FORWARD -j $CHAIN 2>/dev/null || return 1
+    done
+  done
+  ! ipv6_left_open
+}
+```
+
+Three questions the rest of the script asks. `output_hooked`: does `OUTPUT` jump to the chain, in one
+table? `ipv6_left_open`: is IPv6 on, with no `ip6tables` to seal it? An interface has IPv6 on when
+its `disable_ipv6` is 0; `lo` does not count (it never leaves the machine), and `all` and `default`
+(what new interfaces such as Docker's bridges get) do. A kernel without IPv6 has no such files, the
+glob matches nothing, and `[ -e "$f" ]` skips the pattern itself. `sealed_everywhere`: is every hook
+`seal` puts in there, in both tables, for every protocol, with IPv6 not left open?
+
+```bash
 case "${1:-status}" in
   seal)
     for ipt in $TOOLS; do
@@ -399,6 +432,11 @@ case "${1:-status}" in
       hook $ipt filter OUTPUT; hook $ipt filter FORWARD; hook $ipt filter DOCKER-USER
       hook $ipt security OUTPUT; hook $ipt security FORWARD
     done
+    if ipv6_left_open; then  # after the IPv4 rules: a refusal never leaves the host less sealed
+      log "seal ${*:2}: IPv4 sealed; IPv6 is on but ip6tables is missing, so IPv6 is not"
+      echo "IPv6 is on but ip6tables is missing, so IPv6 traffic is not sealed. Install ip6tables (part of the iptables package on Debian, Ubuntu and the RHEL family), or turn IPv6 off (net.ipv6.conf.all.disable_ipv6=1 and net.ipv6.conf.default.disable_ipv6=1), then seal again." >&2
+      exit 1
+    fi
     log "seal ${*:2}"
     echo "sealed"
     ;;
@@ -408,6 +446,11 @@ Seal: build both copies, then hook them. `DOCKER-USER` is created if Docker has 
 the jump is in place before Docker's first start; Docker keeps what it finds there. On a re-seal,
 note the order: the `filter` chain is flushed and rebuilt while the `security` copy, still complete,
 holds the line, and the other way round.
+
+Then the IPv6 question. On a server with IPv6 on and no `ip6tables`, the script used to stop here and
+say `sealed` with IPv6 wide open. Now it refuses, but only *after* the IPv4 rules are in: under
+`set -e` and at boot, a refusal must never leave the host less sealed than going on would. The exit
+status 1 fails the setup step that ran it, and the boot unit shows as failed.
 
 The hooks, as a picture:
 
@@ -433,12 +476,16 @@ flowchart LR
     echo "open"
     ;;
   status)
-    if iptables -C OUTPUT -j $CHAIN 2>/dev/null; then echo "sealed"; else echo "open"; fi
+    if sealed_everywhere; then echo "sealed"
+    elif output_hooked iptables filter || output_hooked iptables security; then echo "partly sealed"
+    else echo "open"; fi
     ;;
 ```
 
-Open removes the jumps; the chains stay, unused. Status looks at one hook only, `filter OUTPUT` for
-IPv4; the verifications below look at the others.
+Open removes the jumps; the chains stay, unused. Status has three answers: `sealed` only when every
+hook is there, `open` when IPv4 `OUTPUT` jumps to the chain in neither table, and `partly sealed`
+for anything in between. Report and dashboard read anything that does not start with `sealed` as not
+sealed.
 
 ### At every boot
 
@@ -447,8 +494,13 @@ The rules live in kernel memory and vanish at reboot. `UNIT` in `egress.py` puts
 ```
 [Unit]
 Description=Outpost egress seal (block outbound internet at boot)
-After=network.target
+DefaultDependencies=no
+Wants=network-pre.target local-fs.target systemd-modules-load.service
+After=local-fs.target systemd-modules-load.service
+After=cloud-init-local.service firewalld.service ufw.service netfilter-persistent.service iptables.service ip6tables.service nftables.service
+Before=network-pre.target shutdown.target
 Before=docker.service k3s.service k3s-agent.service
+Conflicts=shutdown.target
 
 [Service]
 Type=oneshot
@@ -456,8 +508,10 @@ ExecStart=/usr/local/sbin/outpost-egress seal boot
 RemainAfterExit=yes
 ```
 
-`Before=docker.service k3s.service k3s-agent.service`: the seal is in place before any runtime starts
-and inserts its rules ([chapter 03](03-systemd.md)). Those runtimes then insert theirs above it in
+`Before=network-pre.target`: the seal is in place before any network interface is configured, so no
+process can connect out first ([chapter 03](03-systemd.md) explains each line, copied from Debian's
+`netfilter-persistent.service`). `After=` the other firewall loaders, because one of them may flush
+every rule. Docker and k3s come later still and insert their rules above the seal's in
 `filter FORWARD`, which is exactly the situation the `security` copy exists for.
 
 ### The one exception: the proxy host
@@ -509,12 +563,21 @@ there is no moment without a seal".
             "routed traffic sealed too (containers, pods)",
             "iptables -C FORWARD -j OUTPOST && iptables -t security -C FORWARD -j OUTPOST",
         ),
-        ("egress script is the current one", "grep -q 'build_chain $ipt security DROP' /usr/local/sbin/outpost-egress"),
+        # ipv6_left_open came with the seal that starts before the network (design/changes/0004)
+        ("egress script is the current one", f"grep -q ipv6_left_open {egress.SCRIPT_PATH}"),
+        (
+            "egress seal starts before the network",
+            output_contains("systemctl show -p Before --value outpost-egress.service", "network-pre.target"),
+        ),
+        ("ipv6 sealed too", IPV6_SEALED_OR_OFF),
 ```
 
 `--noproxy '*'` makes curl ignore any proxy variables, so the check measures the direct path even on a
-node with an egress proxy. The last one checks that the server runs a script with the `security`
-copy, which is why `egress.py`'s docstring says to keep that text stable. On the proxy host,
+node with an egress proxy. "egress script is the current one" greps for `ipv6_left_open`, a line only
+the current script has, so a server still running an older one fails until setup runs again; "egress
+seal starts before the network" asks systemd for the unit it loaded. "ipv6 sealed too" checks the
+kernel's IPv6 rules, or, without `ip6tables`, that IPv6 is off, independently of what the script
+says. `IPV6_SEALED_OR_OFF` is that command. On the proxy host,
 [`infra/proxy/verify.py`](../../outpost/infra/proxy/verify.py) adds "proxy exception only for its own
 user": the owner rule for port 443 exists in both tables, and `OUTPOST-OUT` in `filter` has exactly
 two `RETURN`s.
@@ -611,6 +674,13 @@ connection attempt waits out its timeout instead of failing at once. The demo's 
 internet, took two seconds, and Kubernetes' one-second readiness probe marked every pod unready. Fix:
 `timeoutSeconds: 5`. Lesson: when you change how something fails, check who was timing the failure.
 
+**`sealed`, with IPv6 open.** `TOOLS` added `ip6tables` only when the program was there, and
+`status` asked one IPv4 hook. On a server with IPv6 on and no `ip6tables`, both said `sealed`, and so
+did the report. Nothing was wrong with the rules that were written; the hole was in what was *not*
+written, and in a status that checked less than the seal promised. The fix is in
+[change 0004](../../design/changes/0004-seal-at-boot-and-ipv6.md). Lesson: a status must check every
+part of the promise, and a tool that is missing is a failure, not a smaller job.
+
 **The owner match in the wrong chain.** The egress proxy needed one exception for its own user. The
 natural place, a rule in `OUTPOST`, is refused by the kernel with "Invalid argument", because
 `FORWARD` jumps to `OUTPOST` and forwarded packets have no owner. Hence `OUTPOST-OUT`, hooked from
@@ -626,15 +696,15 @@ edit ("A host process, not a container" in the decisions).
 2. **An open connection survives.** On a node with the seal open, start a slow download that keeps a
    connection open, seal from the laptop, and watch whether the download finishes. Explain it with
    conntrack. Is that a problem for a seal that is only ever applied at setup and at boot?
-3. **Status that sees everything.** `outpost-egress status` checks one hook. Change `PLAIN_PARTS`'s
-   `status` in [`egress.py`](../../outpost/egress.py) so it says `sealed` only when `filter OUTPUT`,
-   `filter FORWARD`, `security OUTPUT` and `security FORWARD` all jump to `OUTPOST`. Keep the text the
-   "egress script is the current one" verification greps for. Extend `test_egress_script` in
-   [`tests/test_infra.py`](../../tests/test_infra.py), and run the proxy tests in
-   [`tests/test_proxy.py`](../../tests/test_proxy.py) too: the proxy host's `status` is separate.
-4. **No `ip6tables`.** Read the line that sets `TOOLS`. What happens on a server that has IPv6
-   connectivity and no `ip6tables` program? Write a verification that fails in that case, and a test
-   for its command in `tests/test_infra.py`.
+3. **Status that sees everything.** `outpost-egress status` once checked one hook; read
+   `sealed_everywhere` and [change 0004](../../design/changes/0004-seal-at-boot-and-ipv6.md) for how it
+   was fixed. It still does not look at `DOCKER-USER`. Why is that safe, given which chain jumps to
+   `DOCKER-USER`? Remove only the `DOCKER-USER` hook on a lab node, read `outpost egress dev status`,
+   then start a container and try to reach pypi.org from it.
+4. **No `ip6tables`.** Run the tests in [`tests/test_egress.py`](../../tests/test_egress.py) and read
+   how they fake `ip6tables` being missing and IPv6 being on. Then think of a server where IPv6 is off
+   at setup and turned on later (a cloud adding IPv6 to the network): which verification notices, and
+   when? What would a seal that also ran at every network change need?
 5. **Try the backstop on k3s.** On `lab-k3s`, remove only the `security` hook
    (`iptables -t security -D FORWARD -j OUTPOST`), and run `outpost check hello-k3s --infra k8s`. Does
    the pod print `LEAK` or `SEALED`? Read `iptables -S FORWARD` to explain why. Then put the seal back

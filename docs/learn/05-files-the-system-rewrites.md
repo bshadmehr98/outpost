@@ -187,12 +187,19 @@ put lines in the file keeps them.
 
 The second script, `boot_script`, becomes `/usr/local/sbin/outpost-hosts`, and only adds lines that are
 missing (chapter [02](02-shell-scripts.md) showed it). Its unit runs it at every boot, ordered
-`After=` cloud-init and `Before=` everything that needs the name (chapter [03](03-systemd.md)):
+`After=` the cloud-init stage that rewrites the file and `Before=` everything that needs the name
+(chapter [03](03-systemd.md)):
 
 ```python
-After=network.target cloud-init.service cloud-final.service
+After=network.target cloud-init.service cloud-init-network.service
 Before=outpost-dns.service docker.service k3s.service k3s-agent.service gitea.service
 ```
+
+Which stage is that? cloud-init's configuration, `/etc/cloud/cloud.cfg`, lists the modules of each
+stage: `update_etc_hosts`, the module behind `manage_etc_hosts`, is in `cloud_init_modules`, the init
+stage, run by `cloud-init.service` (`cloud-init-network.service` from 24.3). The unit once also waited
+for `cloud-final.service`, the last stage, and that formed a boot-order cycle (chapter
+[03](03-systemd.md), and [change 0004](../../design/changes/0004-seal-at-boot-and-ipv6.md)).
 
 Verify checks both halves: "gitea in /etc/hosts" (`getent hosts`, which asks the C library the way a
 program would) and "gitea name restored at boot" (`systemctl is-enabled outpost-hosts.service`).
@@ -400,6 +407,10 @@ names on `NO_PROXY` should not overlap, however harmless it looks." Chapter
 5. **Find the other writers.** On a real cloud server (not the lab), read the first lines of
    `/etc/hosts` and `/etc/resolv.conf`, `grep -r manage_etc_hosts /etc/cloud/`, and `ls -l
    /etc/resolv.conf`. Who writes each file, and when?
+6. **Which stage, exactly?** On a cloud server, find the stage that rewrote `/etc/hosts` at the last
+   boot: `grep -n update_etc_hosts /etc/cloud/cloud.cfg` tells you the module list, and
+   `grep update_etc_hosts /var/log/cloud-init.log` shows when it ran. Compare the time with
+   `journalctl -b -u outpost-hosts`. Did `outpost-hosts` run after it?
 
 ## Further reading
 
