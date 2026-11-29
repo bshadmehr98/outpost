@@ -4,13 +4,15 @@ Two layers. The unit tests prove the logic with fakes and run in seconds; the in
 tests prove the whole thing against real software and run for half an hour or more.
 
 ```
-python -m pytest -q                                          # unit: 272 tests, ~25 s
-OUTPOST_INTEGRATION=1 python -m pytest -q tests/integration  # 29 tests: real Gitea, Docker Hub, the lab
+scripts/check.sh                                             # format, lint, types, then the unit tests (~30 s)
+python -m pytest -q tests/test_ssh.py -x                     # one file, for a fast loop
+OUTPOST_INTEGRATION=1 python -m pytest -q tests/integration  # real Gitea, Docker Hub, the lab
 ```
 
 Run them from the `.venv` where `pip install -e '.[dev]'` put the tools. The same venv has
-`ruff` and `pyright`; [development](development.md) lists the four checks to run
-before a commit.
+`ruff` and `pyright`. `scripts/check.sh` is the one gate before a commit, and CI runs the same
+steps ([development](development.md)). The integration suite is not in it: it needs Docker and the
+internet, and CI runs it on pushes to `main` and on demand.
 
 ## Unit tests and their fakes
 
@@ -36,20 +38,22 @@ What the unit suite covers, by file:
 | `test_infra.py` | the egress script's content; node preparation order; compose, swarm, k3s setup scripts; verify parsing |
 | `test_demo.py` | workflow generation from `servers.yml`; push commits only changed files; one package token; runner labels and install |
 | `test_checks.py`, `test_cli.py`, `test_cli_commands.py`, `test_config.py`, `test_lab.py`, `test_status.py`, `test_ui.py` | the check runner, every CLI command's wiring and the command table, config errors, the lab's generated files, the dashboard's sync logic, endpoints and same-origin guard |
+| `test_ssh.py` | the shell commands `outpost.ssh` sends, run with bash against a fake `ip` program |
 | `test_workspace.py` | the workspace folder, `AirGappedSystem` and the endpoints worked out from it |
 | `test_proxy.py` | the egress proxy: servers.yml, the tinyproxy files, the seal's one exception, the client settings, the setup order, the needs, the CLI, the checks and the report |
+| `test_docs.py` | the docs hold together: every relative link in every Markdown file resolves (outside code blocks), and every page under `docs/` is in the `mkdocs.yml` navigation, and every navigation entry exists |
 | `test_day_two.py` | backup and restore scripts and order; a Gitea upgrade backs up first; `infra upgrade`; Docker restarts on a version change; host facts parsing and drift; error translation and history sentences; progress steps; the report's verdict; arm64 download names; the arch check on a node; HTTP retries; the new commands' parsing |
 
 ## Integration tests
 
 `tests/integration/test_real_gitea.py` starts `gitea/gitea:<pinned version>` in Docker and a
 Docker-in-Docker daemon on a private network, and checks the real registry behaviour: generic,
-PyPI, npm and Debian uploads, pushing a tiny image under every kind of name Outpost generates
+PyPI, npm, Debian and Alpine uploads, pushing a tiny image under every kind of name Outpost generates
 (Gitea's name rule is stricter than the OCI spec, so names are checked against Gitea itself), pulling `alpine` from Docker Hub and pushing it into Gitea as
 `pkgs/library/alpine`, a Docker daemon with no mirror pulling it by that name (and failing on the
-bare name), and a build that uses the config image.
+bare name), and a build that uses the config image, and `apk add` from Gitea with the config image's key.
 
-`tests/integration/test_full_flow.py` is the tutorial as code. It runs `outpost lab up` in
+`tests/integration/test_full_flow.py` is the guide as code. It runs `outpost lab up` in
 `/tmp/outpost-rig`, then the real commands over SSH, in order:
 
 ```
@@ -79,7 +83,7 @@ The lab uses fixed container names, so it replaces any other lab on the machine 
 
 What the suite does not cover: a real virtual machine with a real kernel and a real reboot.
 Containers share the host kernel, so a distribution's own kernel modules, cloud-init, or a
-different iptables backend are not exercised. Run the tutorial on two small cloud VMs before a
+different iptables backend are not exercised. Run the guide on two small cloud VMs before a
 production deployment; the commands are the same.
 
 ## Writing a test for a server step

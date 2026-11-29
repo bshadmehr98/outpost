@@ -1,8 +1,7 @@
 # Glossary
 
 One word for each idea. Code, docs, logs and the dashboard use these words, and only these.
-When today's code uses another word, the table says which one wins; the old word goes away as the
-code is cleaned up.
+Where an old word is still left in the code, the entry says so, and which word wins.
 
 ## The big picture
 
@@ -11,15 +10,15 @@ code is cleaned up.
   and maybe an egress proxy. Outpost builds and looks after one air-gapped system per workspace.
 
 **AirGappedSystem**
-: The context object (`outpost/system.py`) that knows the whole state of one air-gapped system: its workspace, its
-  config, its state and its secrets. It only holds and reads things; it has no logic of its own.
-  Commands get one and pass it on, instead of passing the workspace, the config and the
-  secrets one by one.
+: The context object (`outpost/system.py`) that knows the whole state of one air-gapped system:
+  its workspace, its config, its state and its secrets, the CPU type (`arch`) and the ssh config
+  file every `Host` uses. It holds them, reads and writes state and secrets, and decides nothing. Commands get one and
+  pass it on, instead of passing the workspace, the config and the secrets one by one.
 
 **workspace**
 : The folder made by `outpost init`, and everything Outpost keeps in it. One workspace is one
-  air-gapped system. In code it is class `Workspace` in `outpost/workspace.py`. Older docs call
-  it "platform folder": **workspace** wins.
+  air-gapped system. In code it is class `Workspace` in `outpost/workspace.py`. Don't say
+  "platform folder".
 
 **config**
 : What the user writes by hand to describe the system: `servers.yml` and `mirrors.yml` (and the
@@ -49,8 +48,13 @@ code is cleaned up.
 : A server's name in your ssh config, such as `gitea-1`. `servers.yml` names servers by alias.
 
 **Gitea server**
-: The one server that runs Gitea and serves everything the nodes need. Also "the Gitea host" in
-  code, where it means the `Host` object; in prose, say **Gitea server**.
+: The one server that runs Gitea and serves everything the nodes need. In code `system.gitea_host`
+  is its `Host` object; in prose, say **Gitea server**.
+
+**organisation** (short: **org**)
+: The one Gitea organisation that holds everything Outpost uploads, `pkgs` by default
+  (`gitea.org` in `servers.yml`): packages, files, images (`pkgs/library/python`), the config image
+  and the demo repository.
 
 **infrastructure** (short: **infra**)
 : A named group of nodes that run one kind of runtime: `compose`, `swarm` or `k3s`. Declared
@@ -105,8 +109,14 @@ code is cleaned up.
   registry. Each kind goes into one registry.
 
 **config image**
-: The `config` container image that `upload` builds. Dockerfiles copy from it
-  (`COPY --from=config / /`) to get pip, npm, apt, apk, dnf and CA settings that point at Gitea.
+: The `config` container image that `upload` builds, `<gitea name>/<org>/config:latest`.
+  Dockerfiles copy from it (`COPY --from=gitea.internal/pkgs/config / /`) to get pip, npm, apt,
+  apk, dnf and CA settings that point at Gitea.
+
+**client files**
+: The small config files that point pip, npm, apt, apk, dnf and Docker at Gitea and trust the CA
+  (`/etc/pip.conf`, `/etc/npmrc`, `outpost.list`, ...). One package builds them,
+  `outpost/client_config/`, for the nodes and for the config image alike.
 
 ## Setting servers up
 
@@ -120,18 +130,28 @@ code is cleaned up.
   **egress** is the outbound traffic that the seal blocks; use it in names (`egress.py`,
   `outpost-egress`), and **seal** for the action.
 
+**allow list**
+: What a sealed server may still reach besides Gitea, DNS and the private networks: `allow:`
+  under `gitea:` or an infrastructure in `servers.yml` (addresses and networks). The egress proxy
+  has its own allow list of names, `egress_proxy.allow`.
+
 **egress proxy**
 : The optional tinyproxy that lets sealed workloads reach a short list of allowed names, such as
   `api.twilio.com`. Declared under `egress_proxy:` in `servers.yml`. Say **egress proxy**, not
   "proxy" alone, in prose and docs; `proxy` is fine inside `outpost/infra/proxy/` and in the
   command `outpost proxy setup`.
 
+**named exception**
+: One name on the egress proxy's allow list, such as `api.twilio.com` or `*.sendgrid.net`: the
+  only way a sealed workload reaches a service on the internet, and only through the proxy.
+
 **proxy host**
 : The server the egress proxy runs on. By default it is the Gitea server.
 
 **runner**
-: A Gitea Actions runner on the first node of each infrastructure, in host mode, so a
-  `git push` can build and deploy.
+: A Gitea Actions runner on the first node of each infrastructure, in **host mode** (a job is a
+  shell script run on the node itself, not in a job container), so a `git push` can build and
+  deploy.
 
 **pki** / **CA**
 : Outpost's own certificate authority (CA) and the certificates and keys made from it: the CA,
@@ -142,15 +162,17 @@ code is cleaned up.
 ## Proving it works
 
 **verify**
-: Read-only checks that a node uses Gitea and nothing else, and is sealed
+: Read-only commands that prove a node uses Gitea and nothing else, and is sealed
   (`outpost infra verify`, `outpost proxy verify`). Each line of the result is a
-  **verification**. Verify never changes anything.
+  **verification**; the code calls them that (`node_verifications`, `run_verifications`). Verify
+  never changes anything.
 
 **checks**
 : Smoke checks: small scenarios in `checks/*.yml` that build and run something on an
-  infrastructure, to prove it works offline (`outpost check`). Today "check" also means one line
-  of verify, and "ssh check" in the dashboard; from now on, **check** means a smoke check, and a
-  line of verify is a **verification**.
+  infrastructure, to prove it works offline (`outpost check`). **check** means a smoke check, and a
+  line of verify is a **verification**. A few old names are left on the wire and in state, kept so
+  recorded results stay readable: the `CHECK|` marker of each verification line, the `checks` key
+  in `state/proxy.json`, and the dashboard's `/api/ssh-check` (a test that ssh reaches a server).
 
 **demo**
 : The example project that `outpost init` copies into `demo/`. `outpost demo push` puts it in

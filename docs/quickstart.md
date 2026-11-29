@@ -1,6 +1,6 @@
 # Quickstart
 
-The whole flow on one page. The [tutorial](tutorial/01-the-problem.md) explains every step;
+The whole flow on one page. The [guide](guide/01-the-problem.md) explains every step;
 this is for the second time.
 
 ```
@@ -29,8 +29,11 @@ Day two:
 ```
 # edit needs/<project>.yml or its lockfile
 outpost fetch && outpost upload
+outpost gitea backup                    # after every upload; the archive lands in backups/
 outpost egress dev open --reason "debug" ; outpost egress dev seal
 outpost infra verify dev
+outpost hosts --refresh                 # versions, seal and workloads of every server
+outpost report                          # state/report.html, the evidence on one page
 outpost lab down
 ```
 

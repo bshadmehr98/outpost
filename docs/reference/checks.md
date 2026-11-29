@@ -13,18 +13,20 @@ checks/hello-python/            optional folder with the same name, copied to th
 ```
 
 ```yaml
-name: hello-python
+name: hello-python              # optional; default the file name
 description: Build with apt + pip from Gitea, run it, confirm the internet is blocked.
 infra: [compose, swarm]         # which infrastructure types; default all
 requires: [proxy]               # optional; skipped, with a message, while no egress proxy is set up
 steps:
-  - run: docker build --build-arg GITEA=$GITEA -t check-hello .
+  - run: docker build --build-arg GITEA=$GITEA --build-arg ORG=$ORG -t check-hello .
   - run: docker run --rm check-hello
     expect: Hello from Outpost   # optional substring that must appear in the output
 ```
 
-A step passes when its command exits 0 and, if given, `expect` appears in the output.
-Steps stop at the first failure and the last lines of output are printed.
+A step is `{run: ..., expect: ...}` or just the command as a string. Steps run in the copied
+folder (`/tmp/outpost-checks/<name>` on the node). A step passes when its command exits 0 and, if
+given, `expect` appears in the output. Steps stop at the first failure and the last lines of
+output are printed. `requires:` may list only `proxy`.
 
 ```
 outpost check --infra dev              # all checks that apply
@@ -33,7 +35,7 @@ outpost check hello-python --infra dev # one check
 
 Results are kept in `state/check-<infra>.json` and shown in `outpost ui`.
 
-`outpost init` ships three: `hello-python` for Docker-based infrastructures, `hello-alpine`
+`outpost init` ships five. Three need nothing more: `hello-python` for Docker-based infrastructures, `hello-alpine`
 (also Docker-based), which builds `$GITEA/$ORG/library/alpine:3.20` with `COPY --from=config / /`
 and `apk add --no-cache curl` answered by Gitea's Alpine registry, runs `curl --version` and
 confirms a container cannot reach pypi.org, and `hello-k3s`, which runs a pod from
@@ -54,7 +56,9 @@ ConfigMap with `envFrom`. They use Python rather than Alpine because busybox `wg
 run on every node, each of which must exit 0. Besides the configuration and seal checks (Gitea in
 `/etc/hosts` and the unit that restores it at boot, trusted TLS, pip and npm pointing at Gitea, `package sources are gitea only` and
 `package index updates offline` for whichever of apt, apk or dnf the node has, `egress sealed`, `public internet
-rejected`, `routed traffic sealed too`, `egress seal survives reboot`, and with an egress proxy
+rejected`, `routed traffic sealed too (containers, pods)`, `egress seal survives reboot`, and with an egress proxy
 `proxy settings for programs that opt in`, `proxy reachable` and `proxy refuses unknown names`) it checks for drift:
-Docker, Compose, k3s, CoreDNS and the runner at the pinned versions, the egress script being the
-current one, and `/etc/pip.conf` unchanged. A verified node is therefore also an unchanged node.
+Docker, Compose, k3s, CoreDNS and the runner at the pinned versions, `egress script is the
+current one`, and `pip.conf unchanged`. A verified node is therefore also an unchanged node. The
+full list, by name, is in [chapter 7 of the guide](../guide/07-nodes.md#verify); the code is
+`outpost/infra/verify.py` and each type's `verifications()`.

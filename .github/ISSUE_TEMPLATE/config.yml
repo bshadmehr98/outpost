@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security issue
+    url: https://github.com/bshadmehr98/outpost/security/advisories/new
+    about: Report a way to get past the seal, leak a secret or run code on a server privately, not in a public issue.

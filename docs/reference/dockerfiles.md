@@ -78,12 +78,14 @@ registry is not kept, so two images with the same path on different registries s
   trusts: setup put the CA in `/etc/docker/certs.d/gitea.internal/` (and gave containerd the same
   CA in `registries.yaml` on k3s). There is no registry mirror and nothing rewrites names, so what
   the file says is what gets pulled.
-- The config image carries `/etc/pip.conf`, `/etc/npmrc`, the apt source list, `/etc/apk/repositories`,
-  `/etc/yum.repos.d/outpost.repo`, the three signing keys and the CA, each only when Gitea holds
-  packages of that kind. Every tool inside the container finds Gitea on its own. See
-  [how it works](../architecture/gitea.md#the-registries-and-their-urls).
+- The config image carries the CA, `/etc/pip.conf` and `/etc/npmrc` (also `/usr/local/etc/npmrc`, where
+  node images look) always, and the apt source list, `/etc/apk/repositories`,
+  `/etc/yum.repos.d/outpost.repo` and their signing keys only when Gitea holds packages of that
+  kind. The stock apt sources are blanked. With an egress proxy it also carries
+  `/etc/outpost/proxy.env` and `/etc/profile.d/outpost.sh`. Every tool inside the container finds Gitea on its own. See
+  [Gitea's registries](../architecture/gitea.md#the-registries-and-their-urls).
 - The container resolves `gitea.internal` because Docker hands it the node's own small DNS
-  server. See [how it works](../architecture/nodes.md#dns-for-containers).
+  server. See [DNS for containers](../architecture/nodes.md#dns-for-containers).
 
 ## Images from other registries
 

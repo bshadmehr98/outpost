@@ -4,7 +4,8 @@
 outpost ui
 ```
 
-Opens `http://localhost:8484` for the workspace you are in. Everything on the page is read
+Serves `http://127.0.0.1:8484/` (`--port` to change it) for the workspace you are in, and opens it in
+your browser. Everything on the page is read
 from the files in that folder, and every button starts `outpost <command>` as a subprocess, so the
 page can never do anything the command line cannot. The command behind each button is printed
 next to it, with a copy icon, so the page doubles as a tutorial for the CLI.
@@ -78,9 +79,9 @@ reports. The same page as `outpost report`.
 Point step 2 at a folder on your computer. Outpost looks three levels deep, skipping
 `node_modules`, virtualenvs and the like, for:
 
-- lockfiles: `requirements*.txt`, `poetry.lock`, `uv.lock`, `Pipfile.lock`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`
-- Dockerfiles: their `FROM` images (build stages and the config image are skipped; a Gitea name is read back into the need that produces it: `${GITEA}/${ORG}/library/python:3.12` becomes `python:3.12`, `gitea.internal/pkgs/bitnami/redis:7` becomes `bitnami/redis:7`) and `apt-get install`, `apk add` and `dnf install` packages, each proposed under its own kind with the distro or branch read from the base image
-- the Python version, from `.python-version`, `pyproject.toml` or the `python:` base image
+- lockfiles: `requirements*.txt`, `requirements.in`, `poetry.lock`, `uv.lock`, `Pipfile.lock`, `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock`
+- Dockerfiles (`Dockerfile`, `Dockerfile.*`, `*.Dockerfile`): their `FROM` images (build stages and the config image are skipped; a Gitea name is read back into the need that produces it: `${GITEA}/${ORG}/library/python:3.12` becomes `python:3.12`, `gitea.internal/pkgs/bitnami/redis:7` becomes `bitnami/redis:7`) and `apt-get install`, `apk add` and `dnf install` packages, each proposed under its own kind with the distro or branch read from the base image
+- the Python version, from `.python-version`, `requires-python` in `pyproject.toml` or the `python:` base image
 
 It proposes a needs file; you tick the lockfiles, fix the lists, and save. Lockfile paths are
 stored relative to `needs/`, and the folder is remembered so *Scan again* can show new images or
@@ -89,15 +90,15 @@ apt packages after a Dockerfile change. Lockfile changes need no rescan: the nex
 ## Safety
 
 The server binds to 127.0.0.1 only. It edits only `servers.yml`, `mirrors.yml` and YAML files under
-`needs/` and `checks/`, writes uploads under `needs/<project>/`, runs only the commands on its allow
-list, one at a time, and reads servers over SSH only when you click (connection test, seal status,
+`needs/` and `checks/` (and deletes only needs files), writes uploads under `needs/<project>/`, runs
+only the commands on its allow list (every command but `init` and `ui`), one at a time, and reads servers over SSH only when you click (connection test, seal status,
 *Look again*) or when you turned the five-minute heartbeat on. Anything that changes a machine
 goes through the CLI and lands in `state/runs/` like everything else.
 
 Only the page itself may change anything. A request that is not a GET must come from the dashboard's
-own origin (another site's `Origin` header is refused), and a POST must send
+own origin (another site's `Origin` header is refused), and a POST (or a PUT of a file) must send
 `Content-Type: application/json`, which a plain form or another site's "simple" request cannot. So a
 web page open in the same browser cannot start commands on this laptop. Every request must name
-`127.0.0.1` or `localhost` in its `Host` header, so a DNS-rebinding page cannot read the API either.
+`127.0.0.1`, `localhost` or `[::1]` in its `Host` header, so a DNS-rebinding page cannot read the API either.
 A tunnel to another port works (`ssh -L 9000:127.0.0.1:8484`), as long as the browser opens it as
 `localhost` or `127.0.0.1`.

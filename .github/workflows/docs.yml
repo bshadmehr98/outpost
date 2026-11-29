@@ -1,0 +1,31 @@
+# Tells the website (outpost.bshadmehr.me, repository bshadmehr-me/outpost) that the docs changed, so
+# its "Docs sync" workflow publishes them at once instead of at its next hourly run. Runs when docs/ or
+# mkdocs.yml change on main, and on a release tag.
+#
+# Needs the SITE_DISPATCH_TOKEN secret: a fine-grained token with "Contents: read and write" on
+# bshadmehr-me/outpost (repository_dispatch needs it). Without it, this says so and the hourly sync
+# still publishes the docs.
+name: docs
+on:
+  push:
+    branches: [main]
+    paths: ["docs/**", "mkdocs.yml"]
+    tags: ["v*"]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  notify-site:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ask the website to sync the docs
+        env:
+          TOKEN: ${{ secrets.SITE_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::notice::SITE_DISPATCH_TOKEN is not set; the website syncs the docs at its next hourly run"
+            exit 0
+          fi
+          curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/bshadmehr-me/outpost/dispatches \
+            -d '{"event_type": "docs-changed", "client_payload": {"ref": "${{ github.ref }}", "sha": "${{ github.sha }}"}}'
+          echo "docs-changed sent to bshadmehr-me/outpost"

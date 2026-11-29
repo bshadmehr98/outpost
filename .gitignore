@@ -10,3 +10,8 @@ build/
 # Gitea backups made while testing: they hold Gitea's keys, secrets and database
 backups/
 .ruff_cache/
+
+# Claude Code settings for one machine
+.claude/settings.local.json
+# never commit a workspace's private keys, passwords and tokens
+secrets/

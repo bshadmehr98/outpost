@@ -89,7 +89,7 @@ def test_every_generated_name_passes_giteas_rule(ref):
 
 
 def test_giteas_rule_rejects_what_real_gitea_rejected():
-    """What Gitea 28.2.0 answered when pushed (see docs/development/decisions.md)."""
+    """What Gitea 28.2.0 answered when pushed (see design/decisions.md)."""
     for rejected in ("library--python", "library__python"):
         assert not GITEA_IMAGE_NAME.match(rejected)
     for accepted in ("library_python", "library.python", "library-python", "library/python"):

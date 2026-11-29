@@ -11,22 +11,31 @@ Gitea is a git forge, like a self-hosted GitHub. Three of its features make it e
 
 ## How it is installed
 
-See [the tutorial chapter](../tutorial/05-gitea.md) for the step-by-step. What ends up on the server:
+See [the guide's Gitea chapter](../guide/05-gitea.md) for the step-by-step. `outpost gitea setup`
+runs seven steps, logged as `==> [n/7]`: connect (and check the CPU type), certificates, binary,
+configuration and service, admin user and token, organisation, seal. What ends up on the server:
 
 | path | what |
 |---|---|
-| `/usr/local/bin/gitea` | the static binary, version pinned in `outpost/versions.py`, copied from the box |
-| `/etc/gitea/app.ini` | written once; HTTPS 443, SQLite, packages and Actions on, registration off, `OFFLINE_MODE`, SSH on 2222 |
+| `/usr/local/bin/gitea` | the static binary, version pinned in `outpost/versions.py`, copied from the box; an older version is backed up into `backups/` before it is replaced |
+| `git` | installed with the server's apt or dnf when it is missing; Gitea needs it |
+| `/etc/gitea/app.ini` | written once, with its secrets generated on the server; HTTPS 443, SQLite, packages (no size limits), Actions and LFS on, registration off, `OFFLINE_MODE`, SSH on 2222 |
 | `/etc/gitea/gitea.crt`, `gitea.key` | server certificate signed by your CA, valid for the name and the IP |
 | `/var/lib/gitea/` | database, repositories, packages, logs; the only directory to back up |
-| `/etc/systemd/system/gitea.service` | runs as user `git` with `CAP_NET_BIND_SERVICE` only |
-| `/usr/local/sbin/outpost-egress` | the seal, applied last |
+| `/etc/systemd/system/gitea.service` | runs as user `git` with `CAP_NET_BIND_SERVICE` only; written on every setup |
+| `/etc/hosts`, `/usr/local/sbin/outpost-hosts`, `outpost-hosts.service` | the Gitea name for the server's own address, put back at every boot |
+| `/usr/local/sbin/outpost-egress`, `outpost-egress.service` | the seal, applied last ([egress](egress.md)); it allows `gitea.allow` from `servers.yml` |
 
-With an [egress proxy](proxy.md) on the Gitea host (the default), `outpost proxy setup` adds
-tinyproxy from Gitea's own Debian or RPM registry (the Gitea host gets the same apt or dnf source
-that nodes have, pointing at itself, and its stock sources are parked), `/etc/tinyproxy/tinyproxy.conf`,
-`/usr/share/tinyproxy/outpost.allow`, `outpost-proxy.service` running as user `outpost-proxy`,
-`/var/log/tinyproxy/tinyproxy.log`, and the one exception in the seal: that user may open TCP 443 and 80.
+With an [egress proxy](proxy.md) on the Gitea server (the default), `outpost proxy setup` adds:
+
+- tinyproxy, from Gitea's own Debian or RPM registry. The Gitea server gets the same apt or dnf
+  source that nodes have, pointing at itself, with the CA in `/etc/outpost/ca.crt`, and its stock
+  sources are parked;
+- `/etc/tinyproxy/tinyproxy.conf`, `/usr/share/tinyproxy/outpost.allow`, and
+  `outpost-proxy.service` running as user `outpost-proxy`, which logs to
+  `/var/log/tinyproxy/tinyproxy.log`;
+- the one exception in the seal: that user may open TCP 443 and 80.
+
 `gitea setup` keeps the exception when `state/proxy.json` says the proxy runs here.
 
 On the laptop: `pki/ca.crt` and `pki/gitea.crt` (public), `secrets/ca.key`, `secrets/gitea.key`,
@@ -78,7 +87,7 @@ Only one organisation exists in Gitea.
 | `secrets/gitea-token` | `gitea setup`, with the Gitea CLI | `write:organization`, `write:repository`, `write:package`, `read:user`, `read:misc` (no admin) | everything Outpost does through the API: uploads, repositories, runners |
 | `secrets/gitea-package-token` | `demo push`, with the admin password | `write:package`, `read:repository` | the Actions secret `PACKAGE_TOKEN`, so a job can `docker push` into Gitea |
 | automatic `GITEA_TOKEN` in jobs | Gitea, per job | the repository | fetching the source archive in workflows |
-| runner registration token | `infra setup`, admin API | one registration | registering a runner |
+| runner registration token | `infra setup`, the organisation's runner API | the organisation | registering a runner for the organisation |
 
 Both stored tokens are checked against the server when used: if Gitea does not know them
 (reinstalled server, recreated lab), new ones are made and the files replaced. On the Gitea
@@ -100,19 +109,31 @@ Gitea signs what it serves with keys it makes per owner, and the clients need th
 | Alpine | `/api/packages/pkgs/alpine/key` | `/etc/apk/keys/pkgs@<fingerprint>.rsa.pub` | RSA; apk only trusts an `APKINDEX` whose signature is named after a file in `/etc/apk/keys/`, and Gitea signs with `<owner>@<fingerprint>.rsa.pub`. The name comes in the `Content-Disposition` of the key URL; Outpost keeps it with the key content, and nodes fetch it with `curl -J -O` |
 | RPM | `/api/packages/pkgs/rpm/repository.key` | `/etc/outpost/gitea-rpm.asc`, named as `gpgkey=file://...` in `outpost.repo` | PGP; Gitea signs the repository metadata and the packages it serves, so `gpgcheck=1` holds |
 
-The upload step fetches each key only when Gitea holds packages of that kind, and the config
+The upload step fetches each key only when the box holds packages of that kind, and the config
 image carries only those keys: an Alpine image with an unknown file in `/etc/apk/keys/` would
 otherwise warn on every `apk` call.
 
 ## Reaching the API from the laptop
 
-`outpost/gitea/connect.py` opens an SSH tunnel to the Gitea host's port 443 and sends HTTPS
-requests to `localhost:<port>` with `Host: gitea.lab` and the CA from `pki/`. Nothing on the
-laptop needs to resolve or route to the Gitea name; wherever `ssh gitea-1` works, the API works.
-The client (`outpost/gitea/client.py`) is a thin wrapper over `urllib`: one method per API call.
+`outpost/gitea/connect.py` opens an SSH tunnel to the Gitea server's port 443 and sends HTTPS
+requests to `127.0.0.1:<port>` with `Host: gitea.lab`, Basic auth with `secrets/gitea-token`, and
+the CA from `pki/`. The chain is checked against the CA; the host name is not, because the tunnel
+already reached the right server. Nothing on the laptop needs to resolve or route to the Gitea
+name; wherever `ssh gitea-1` works, the API works. The client (`outpost/gitea/client.py`) is a
+thin wrapper over `Http` (`outpost/http.py`, itself over `urllib`): one method per API call.
 The registries are `client.packages` (`outpost/gitea/packages.py`): `upload_pypi`, `upload_npm`,
 `upload_debian`, `upload_alpine`, `upload_rpm` and `upload_generic` each return whether the file
 was uploaded or already existed, and `push_image` says whether Gitea got anything new (a blob, or a
-tag that moved). Generic, Debian, Alpine and RPM uploads stream the file from disk. The Alpine and RPM endpoints are the ones in Gitea's documentation
-(`PUT /api/packages/{owner}/alpine/{branch}/{repository}` and
+tag that moved). Every upload streams its file from disk (`outpost/http.py`), none reads it into
+memory whole: a generic, Debian, Alpine or RPM upload sends the file itself, a PyPI upload a
+multipart form around it (as twine does), and an npm upload the `npm publish` JSON document with
+the tarball in base64. The endpoints are the ones in Gitea's documentation
+(`PUT /api/packages/{owner}/debian/pool/{distro}/{component}/upload`,
+`PUT /api/packages/{owner}/alpine/{branch}/{repository}`,
 `PUT /api/packages/{owner}/rpm/{group}/upload`), with 409 meaning "already there".
+
+Upload sends the kinds in this order: files, pypi, npm, apt, apk, rpm, images. Then it builds the
+config image, one layer of text files from `outpost/client_config/`, and pushes it as
+`gitea.lab/pkgs/config:latest`; Dockerfiles copy from it with `COPY --from=gitea.lab/pkgs/config / /`.
+`state/upload.json` records which apt distros, Alpine branches and RPM distros the image was built
+for, and node setup reads it.
