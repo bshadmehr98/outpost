@@ -336,6 +336,13 @@ def test_swarm_init_and_join():
     assert not again.ran("swarm init")
 
 
+def test_swarm_verifies_the_plugins_it_installs_like_compose():
+    """Swarm nodes get the compose and buildx plugins (install_docker), but only compose verified them."""
+    plugins = {"compose plugin": "docker compose version", "buildx plugin": "docker buildx version"}
+    for runtime in (compose, swarm):
+        assert plugins.items() <= dict(runtime.verifications(CTX)).items(), runtime.__name__
+
+
 def test_k3s_server_and_agent():
     server = FakeHost(
         "k1",
