@@ -413,14 +413,27 @@ sealed_everywhere() {  # every hook "seal" puts in is there, and IPv6 is sealed 
   done
   ! ipv6_left_open
 }
+
+hooked_anywhere() {  # any hook "seal" puts in is there, for either protocol: the seal is not off
+  local ipt t
+  for ipt in $TOOLS; do
+    for t in filter security; do
+      output_hooked $ipt $t && return 0
+      $ipt -t $t -C FORWARD -j $CHAIN 2>/dev/null && return 0
+    done
+    $ipt -t filter -C DOCKER-USER -j $CHAIN 2>/dev/null && return 0
+  done
+  return 1
+}
 ```
 
-Three questions the rest of the script asks. `output_hooked`: does `OUTPUT` jump to the chain, in one
+Four questions the rest of the script asks. `output_hooked`: does `OUTPUT` jump to the chain, in one
 table? `ipv6_left_open`: is IPv6 on, with no `ip6tables` to seal it? An interface has IPv6 on when
 its `disable_ipv6` is 0; `lo` does not count (it never leaves the machine), and `all` and `default`
 (what new interfaces such as Docker's bridges get) do. A kernel without IPv6 has no such files, the
 glob matches nothing, and `[ -e "$f" ]` skips the pattern itself. `sealed_everywhere`: is every hook
-`seal` puts in there, in both tables, for every protocol, with IPv6 not left open?
+`seal` puts in there, in both tables, for every protocol, with IPv6 not left open? `hooked_anywhere`:
+is any of those hooks there at all? Only when none is does `status` say `open`.
 
 ```bash
 case "${1:-status}" in
@@ -477,14 +490,15 @@ flowchart LR
     ;;
   status)
     if sealed_everywhere; then echo "sealed"
-    elif output_hooked iptables filter || output_hooked iptables security; then echo "partly sealed"
+    elif hooked_anywhere; then echo "partly sealed"
     else echo "open"; fi
     ;;
 ```
 
 Open removes the jumps; the chains stay, unused. Status has three answers: `sealed` only when every
-hook is there, `open` when IPv4 `OUTPUT` jumps to the chain in neither table, and `partly sealed`
-for anything in between. Report and dashboard read anything that does not start with `sealed` as not
+hook is there, `open` only when no hook is left anywhere (`hooked_anywhere`: `OUTPUT`, `FORWARD` or
+`DOCKER-USER`, either table, IPv4 or IPv6), and `partly sealed` for anything in between: a single
+IPv6 hook left behind is not "open". Report and dashboard read anything that does not start with `sealed` as not
 sealed.
 
 ### At every boot

@@ -5,12 +5,15 @@
   outpost fetch           download everything into box/        (needs internet)
   outpost pack            turn box/ into signed tar.xz files   (for GitHub releases or USB)
   outpost gitea setup     install Gitea on its server          (needs SSH)
+  outpost gitea info      what setup recorded, and the Gitea server's seal
   outpost upload          push the box into Gitea              (needs SSH)
   outpost infra setup X   configure the nodes of infrastructure X
   outpost infra verify X  prove the nodes use Gitea and nothing else
+  outpost infra list      the infrastructures in servers.yml, their nodes and last verify
   outpost check           run the smoke checks on an infrastructure
   outpost demo push       push the demo project to Gitea; Actions builds and deploys it on the sealed nodes
-  outpost egress          seal or open a server's outbound internet
+  outpost demo status     the demo's latest workflow runs, and what each infrastructure serves
+  outpost egress T seal|open|status   seal or open the outbound internet of T (gitea, an infra, an alias)
   outpost proxy setup     the egress proxy: named exceptions to the seal (api.twilio.com...), if servers.yml has one
   outpost proxy verify    prove it lets the allowed names through and refuses the rest
   outpost ui              the same, as a local web page

@@ -178,6 +178,18 @@ sealed_everywhere() {{  # every hook "seal" puts in is there, and IPv6 is sealed
   ! ipv6_left_open
 }}
 
+hooked_anywhere() {{  # any hook "seal" puts in is there, for either protocol: the seal is not off
+  local ipt t
+  for ipt in $TOOLS; do
+    for t in filter security; do
+      output_hooked $ipt $t && return 0
+      $ipt -t $t -C FORWARD -j $CHAIN 2>/dev/null && return 0
+    done
+    $ipt -t filter -C DOCKER-USER -j $CHAIN 2>/dev/null && return 0
+  done
+  return 1
+}}
+
 case "${{1:-status}}" in
   seal)
     for ipt in $TOOLS; do
@@ -203,7 +215,7 @@ case "${{1:-status}}" in
     ;;
   status)
     if sealed_everywhere; then echo "sealed"
-    elif output_hooked iptables filter || output_hooked iptables security; then echo "partly sealed"
+    elif hooked_anywhere; then echo "partly sealed"
     else echo "open"; fi
     ;;
   *)

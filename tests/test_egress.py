@@ -158,6 +158,23 @@ def test_status_needs_every_hook(tmp_path):
         assert run_script(folder, script, "status").stdout == "open\n"
 
 
+def test_status_is_open_only_when_no_hook_is_left(tmp_path):
+    """A hook left behind anywhere (IPv6 only, or FORWARD or DOCKER-USER only) is "partly sealed", not
+    "open": "open" means the seal is entirely off, and only `open` makes it so."""
+    for script, output_target in ((PLAIN, "OUTPOST"), (ON_PROXY_HOST, "OUTPOST-OUT")):
+        for left in (
+            f"ip6tables filter OUTPUT -j {output_target}",
+            "ip6tables security FORWARD -j OUTPOST",
+            "iptables filter FORWARD -j OUTPOST",
+            "iptables security FORWARD -j OUTPOST",
+            "iptables filter DOCKER-USER -j OUTPOST",
+        ):
+            folder = tmp_path / output_target / left.replace(" ", "_")
+            folder.mkdir(parents=True)
+            (folder / "rules").write_text(left + "\n")
+            assert run_script(folder, script, "status").stdout == "partly sealed\n", left
+
+
 def test_the_current_script_check_matches_only_the_new_script():
     """The verification "egress script is the current one" greps for a line only this version has."""
     assert "ipv6_left_open" in PLAIN and "ipv6_left_open" in ON_PROXY_HOST
