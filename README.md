@@ -296,7 +296,7 @@ opts in, and DNS (port 53) stays open to any resolver. [The full list](docs/arch
 | `outpost ui [--port 8484]` | the dashboard |
 | `outpost lab up [--small]` / `down` | throwaway servers in Docker |
 | `outpost hosts [--refresh]` | what every server runs: versions, seal, workloads, drift |
-| `outpost pki rotate` | new CA and certificate, pushed to Gitea, the config image and every node |
+| `outpost pki rotate` | new CA and certificate, pushed to Gitea, the config image, the egress proxy host and every node |
 | `outpost report [--out file]` | the proof report as one HTML page |
 
 `--dir <folder>` selects another workspace. [Full reference](docs/reference/cli.md),

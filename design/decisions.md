@@ -306,6 +306,16 @@ plus a shared `Http` whose registry token outlived the push, and secrets written
 `os.open(..., 0o600)`) and give the registry its own `Http`. Lesson: decide who owns a file, not
 which bits others get; and an object passed around is state passed around.
 
+**Every step that stops a service needs a way back.** The backup had
+`trap 'systemctl start gitea' EXIT`; the restore, written next to it, had none, so a `tar` that
+failed on a cut-short archive left Gitea stopped with its data moved aside. The same review found
+`gitea setup` replacing a newer Gitea with the older pin (it tested `==`), and `pki rotate` missing
+an egress proxy on its own host. Fixed in [changes/0006](changes/0006-gitea-upgrade-restore-and-rotation.md):
+the restore checks the archive before it stops anything and puts the old data back on failure,
+versions compare as numbers, and rotation sets the proxy up again. Lessons: check the input before
+you stop anything; a version test is "older than", not "not equal"; and a rotation must list every
+place the old secret was written.
+
 ## Implementation decisions
 
 From now on, a small choice made while building, where the design leaves a question open, gets a
