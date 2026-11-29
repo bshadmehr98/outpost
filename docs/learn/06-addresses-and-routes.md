@@ -259,9 +259,9 @@ status is normally its last command's (`awk`, which always succeeds), but `Host.
 Not every caller goes through `ip()`. `host.facts()` records `ip=$(hostname -I ... )` alone
 (`PRINT_FACTS`), and the Gitea setup takes `gitea.ip or facts.get("ip")` in
 [`gitea/setup/server.py`](../../outpost/gitea/setup/server.py). For a node,
-[`infra/node/__init__.py`](../../outpost/infra/node/__init__.py) uses
-`facts.get("ip") or host.ip()`. That one address then becomes CoreDNS's `bind`, Docker's `dns`, and
-k3s's `--node-ip`.
+[`infra/node/__init__.py`](../../outpost/infra/node/__init__.py) keeps
+`facts.get("ip") or host.ip()` in `facts["ip"]`. That one address then becomes CoreDNS's `bind`,
+Docker's `dns`, and k3s's `--node-ip`, on the server and on every agent.
 
 ### The private networks
 

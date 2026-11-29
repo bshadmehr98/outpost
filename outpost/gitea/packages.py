@@ -19,6 +19,7 @@ a PyPI upload is a multipart form around it, and an npm upload a JSON document w
 base64 (upload_formats.py builds both as a StreamedBody).
 """
 
+import copy
 import re
 from pathlib import Path
 from typing import NamedTuple
@@ -155,8 +156,12 @@ class GiteaPackages:
 
     # -- container images ---------------------------------------------------------
     def registry(self) -> oci.Registry:
-        """A container-registry view of the same Gitea. Tokens come from /v2/token with our Basic auth."""
-        return oci.Registry(self.http, token_url=f"{self.http.base}/v2/token")
+        """A container-registry view of the same Gitea. Tokens come from /v2/token with our Basic auth.
+
+        The registry gets its own copy of our Http (same URL, CA and login), because it sets a bearer
+        token on it, and our API calls must go on with the API token.
+        """
+        return oci.Registry(copy.copy(self.http), token_url=f"{self.http.base}/v2/token")
 
     def push_image(self, layout: Path, owner: str, image: str, tag: str) -> oci.Pushed:
         """Push an OCI layout as <owner>/<image>:<tag>. The result says whether Gitea got anything new."""

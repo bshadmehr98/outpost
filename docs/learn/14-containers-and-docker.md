@@ -253,6 +253,20 @@ RESTART_DOCKER = "systemctl daemon-reload && systemctl enable docker >/dev/null 
 [03](03-systemd.md)). After the binaries on disk change, only a restart runs the new ones. "What went
 wrong here" has the story.
 
+dockerd also reads `daemon.json` and its unit only when it starts. So `install_docker` writes both on
+every run and restarts only when something changed:
+
+```python
+    config_changed = host.write(PATH_DOCKER_DAEMON_CONFIG, client_config.docker_daemon_config(node_ip))
+    unit_changed = host.write(DOCKER_UNIT_PATH, DOCKER_UNIT)
+    if binaries_replaced or config_changed or unit_changed:
+        host.run(RESTART_DOCKER, raise_on_failure=True)
+```
+
+`host.write` returns whether the file's content changed (chapter [01](01-ssh.md)). A restart stops
+every container that has no restart policy, so a second `infra setup` with nothing changed must not
+restart; a node with a new address must.
+
 The plugins come next, each one only if `docker <name> version` does not already show the pinned
 version, into `CLI_PLUGINS = "/usr/local/lib/docker/cli-plugins"`, one of the folders the client
 searches. The pinned versions are in [`versions.py`](../../outpost/versions.py) (`DOCKER`, `COMPOSE`,
@@ -260,17 +274,27 @@ searches. The pinned versions are in [`versions.py`](../../outpost/versions.py) 
 
 ### What the daemon is told, and what it is not
 
-[`client_config/node_files.py`](../../outpost/client_config/node_files.py) writes two of Docker's
-files on every node:
+[`client_config/node_files.py`](../../outpost/client_config/node_files.py) holds two of Docker's
+files. `node_files()` has the CA, written on every node:
 
 ```python
-        # no registry-mirrors: images are referenced by their Gitea name, so a bare Docker Hub name fails at once
-        "/etc/docker/daemon.json": json.dumps({"dns": [node_ip]}, indent=2) + "\n",
-        f"/etc/docker/certs.d/{gitea.name}/ca.crt": ca_pem,
+        f"/etc/docker/certs.d/{gitea.name}/ca.crt": ca_pem,  # Docker reads certs.d on every pull
+```
+
+and `docker_daemon_config()` the daemon's config, written by `install_docker`:
+
+```python
+def docker_daemon_config(node_ip: str) -> str:
+    """/etc/docker/daemon.json: hand the node's DNS server to every container and build.
+
+    No registry-mirrors: images are referenced by their Gitea name, so a bare Docker Hub name fails at once.
+    """
+    return json.dumps({"dns": [node_ip]}, indent=2) + "\n"
 ```
 
 `dns` sends every container's lookups to the node's own address. `certs.d` makes the daemon trust
-Gitea's registry with Outpost's CA. That is all: no registry mirror, and no proxy on the daemon. The
+Gitea's registry with Outpost's CA; Docker reads it on each pull, so a new CA needs no restart. That
+is all: no registry mirror, and no proxy on the daemon. The
 module docstring of [`client_config/__init__.py`](../../outpost/client_config/__init__.py) gives the
 reason: "the daemon pulls images, and image pulls must keep going to Gitea only, so a bare Docker Hub
 pull still fails at the firewall."
@@ -486,7 +510,15 @@ Lesson: what a node needs at boot needs a unit, not a one-time edit.
 `daemon.json` so that `FROM python:3.12-slim` kept working. It covered only Docker Hub names, and a
 Dockerfile that looked like it reached Docker Hub depended on a daemon setting nobody reads. Now there
 is no mirror; images are written by their Gitea name, and a bare name fails at once on a sealed node.
-That is why `node_files()` has the comment about `registry-mirrors`.
+That is why `docker_daemon_config()` has the line about `registry-mirrors`.
+
+**A file on disk is not the daemon's config.** `daemon.json` was rewritten on every `infra setup`, but
+Docker was restarted only for new binaries. A node that got a new address had the right file and a
+daemon still handing the old address to its containers, which then resolved nothing; `infra verify`
+read the file and was happy. Now `Host.write` says whether a file changed and the Docker step
+restarts on exactly that ([design/changes/0007](../../design/changes/0007-node-config-stays-current.md)).
+Lesson: a service that reads its config at start must be restarted when the config changes, and only
+then.
 
 **The lab is the test rig.** Building servers out of containers that boot systemd and sshd made it
 possible to run the whole flow, over ssh, in CI and on a laptop. It also found real bugs, the
@@ -505,10 +537,11 @@ possible to run the whole flow, over ssh, in CI and on a laptop. It also found r
    swarm lacked two of them). Would a `docker_verifications(ctx)` in `infra/node/docker.py`, used by
    both, be simpler or just another layer? Decide with `keep-it-simple` in mind, and if you make it,
    keep every name the same.
-4. `install_docker` restarts the daemon only when it installs new binaries. If `daemon.json` changes
-   (say the node's IP changed), the running daemon keeps the old `dns`. Write down how you would detect
-   that and restart only when needed; then implement it and extend
-   `test_compose_setup_skips_installed_docker` in `tests/test_infra.py`.
+4. `install_docker` restarts the daemon only when its binaries, `daemon.json` or its unit changed
+   (`test_docker_restarts_only_when_its_config_changed` in `tests/test_infra.py`). On `lab-node-1`,
+   start a container with `docker run -d --name keep ...`, run `outpost infra setup` again and check
+   with `docker ps` that it was not restarted. Then edit `/etc/docker/daemon.json` by hand, run setup
+   again, and explain what you see. Which of Docker's files need no restart at all, and why?
 5. Build an image on `lab-node-1` from a Dockerfile that uses `ARG GITEA` before `FROM` and tries to
    `RUN echo $GITEA` without declaring it again. What does it print? Fix it.
 

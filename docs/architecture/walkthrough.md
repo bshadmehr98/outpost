@@ -49,8 +49,8 @@ processes in Outpost:
 | method | what goes over ssh |
 |---|---|
 | `run(script)` | `ssh <options> <alias> '<wrapped "bash -s">'`, with `set -euo pipefail` and the script on stdin |
-| `write(path, content)` | `ssh ... 'bash -c "mkdir -p; cat > path; chmod mode; stat"'`, with the content on stdin |
-| `put(local, remote)` | `scp` into `/tmp/outpost-<name>` (or `via=`), then a `run` that moves it into place as root |
+| `write(path, content)` | `ssh ... 'bash -c "mkdir -p; umask 077; cat > path; chmod mode; stat"'`, with the content on stdin |
+| `put(local, remote)` | a `run` that makes a private folder in `/tmp` (or `via=`) with `mktemp -d` for the ssh user, `scp` into it, then a `run` that makes the file `root:root` with its mode, moves it into place and removes the folder |
 | `get(remote, local)` | `scp <alias>:<remote> <local>` |
 
 `<options>` come from `ssh_options()`: `BatchMode=yes` (never ask for a password),
@@ -185,8 +185,10 @@ Gitea name and IP, and keeps an existing one only when it names exactly those.
 
 **[3/7] the binary.** `install_binary` asks `installed_version(host)`
 ([`gitea/service.py`](../../outpost/gitea/service.py): `gitea --version`). The same version: nothing to
-do. An older one: `backup(system)` from [`gitea/backup.py`](../../outpost/gitea/backup.py) first,
-because Gitea migrates its database on the next start. Then `systemctl stop gitea` and
+do. A newer one: a `RuntimeError` that says what to do, and nothing changes, because Gitea cannot run
+an older binary on a database the newer one migrated. An older one: `backup(system)` from
+[`gitea/backup.py`](../../outpost/gitea/backup.py) first, because Gitea migrates its database on the
+next start. `version_numbers` compares them as tuples of integers. Then `systemctl stop gitea` and
 `host.put(binary, "/usr/local/bin/gitea", mode="0755")`, which is an scp plus a move as root.
 `ensure_git` installs git with apt-get or dnf if it is missing.
 `make_git_user_and_folders` in [`setup/service_config.py`](../../outpost/gitea/setup/service_config.py)
@@ -264,7 +266,7 @@ sequenceDiagram
     N->>H: package sources, then seal
     N->>H: CoreDNS
     H->>G: download coredns (sealed)
-    C->>N: install_docker(host, ctx)
+    C->>N: install_docker(host, ctx, facts["ip"])
     H->>G: download docker, compose, buildx (sealed)
     I->>H: runner.install_runner_for
     I->>I: write state/infra-dev.json
@@ -284,13 +286,14 @@ works out, once, what every step needs, in a `NodeContext`:
   made from `servers.yml` and `state/gitea.json`: the name, the IP, the organisation and the URL of
   every registry. It raises when Gitea is not set up yet.
 - `ca_pem`: the text of `pki/ca.crt`.
-- `distros`, `apk_branches`, `rpm_distros`: what the last upload put into Gitea (`state/upload.json`).
+- `distros`, `apk_branches`, `rpm_distros`: what Gitea serves, as the last upload recorded it (`state/upload.json`).
 - `allow`: the infrastructure's `allow:` list, the other nodes' IPs (one `host.ip()` each when there
   is more than one node), and the egress proxy's address when it runs on its own server.
 - `proxy`: the egress proxy, or `None`.
 
 **The type.** `TYPES["compose"]` is [`infra/compose.py`](../../outpost/infra/compose.py). Its `setup`
-calls, for each node, `node.prepare_node(host, ctx)` and then `node.install_docker(host, ctx)`.
+calls, for each node, `node.prepare_node(host, ctx)` and then `node.install_docker(host, ctx, ip)`
+with the node's address from its facts.
 
 **Steps 1 to 6: `prepare_node`** in [`infra/node/__init__.py`](../../outpost/infra/node/__init__.py).
 It first calls `host.facts()` and `versions.check_server_arch`, then:
@@ -301,10 +304,9 @@ It first calls `host.facts()` and `versions.check_server_arch`, then:
 2. **Client files.** `write_client_files` in [`node/trust.py`](../../outpost/infra/node/trust.py)
    asks [`client_config`](../../outpost/client_config/__init__.py) for the files, as text:
    `client_files()` (`/etc/pip.conf`, the npmrc files, `/etc/outpost/ca.crt`, apt's CA setting, and
-   so on) and `node_files()` (`/etc/docker/daemon.json` with the node's IP as DNS,
-   `/etc/docker/certs.d/<gitea>/ca.crt`, the Corefile, `/etc/outpost/resolv.conf`,
-   `/etc/profile.d/outpost.sh`). Each one is a
-   `host.write`. `merge_proxy_settings` ([`node/proxy_settings.py`](../../outpost/infra/node/proxy_settings.py))
+   so on) and `node_files()` (`/etc/docker/certs.d/<gitea>/ca.crt`, the Corefile,
+   `/etc/outpost/resolv.conf`, `/etc/profile.d/outpost.sh`). Each one is a
+   `host.write`, which leaves a file with the same content alone. `merge_proxy_settings` ([`node/proxy_settings.py`](../../outpost/infra/node/proxy_settings.py))
    merges the egress proxy's settings into the Docker client config and `/etc/environment`; without
    an egress proxy it removes what it wrote before and leaves `/etc/outpost/proxy.env` as a comment.
    `trust_ca` copies the CA into the system trust store and runs `update-ca-certificates` (or
@@ -330,8 +332,10 @@ It first calls `host.facts()` and `versions.check_server_arch`, then:
 **Docker.** `install_docker` in [`node/docker.py`](../../outpost/infra/node/docker.py) reads the
 client's version (`docker --version`) and the daemon's (`docker info`) and compares them with
 `versions.DOCKER`. When the client differs, one script downloads `docker-<version>.tgz` from Gitea
-and unpacks it into `/usr/local/bin`; then `docker.service` is written and restarted. When only the
-daemon differs (binaries replaced without a restart, or a stopped daemon), it is only restarted. A second script installs the Compose and buildx plugins into
+and unpacks it into `/usr/local/bin`. Then `daemon.json` (the node's IP as DNS) and `docker.service`
+are written, and Docker is restarted when the binaries were replaced, the daemon runs another version
+(binaries replaced without a restart, or a stopped daemon), or either file changed; `host.write` says
+whether it did. A second script installs the Compose and buildx plugins into
 `/usr/local/lib/docker/cli-plugins/` (each unless it is at its pinned version) and waits until
 `docker info` answers. Every download already runs sealed, so a successful setup proves the box held
 what the node needed.

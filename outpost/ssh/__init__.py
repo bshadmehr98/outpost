@@ -23,12 +23,24 @@ Tests use FakeHost (tests/conftest.py) instead of Host.
     commands.py     the shell commands Host sends
     permissions.py  a file's owner and permissions, in words, for the logs
 
-Code outside this folder uses only the names below.
+Code outside this folder uses only the names below. SSH_USER and ONLY_OWNER_FOR_NEW_FILES are shell
+text, for scripts that make files only root and the ssh user may read (such as Gitea's backups).
 """
 
+from outpost.ssh.commands import ONLY_OWNER_FOR_NEW_FILES, SSH_USER
 from outpost.ssh.errors import CommandFailed, Result, SshError, Unreachable
 from outpost.ssh.host import Host
 from outpost.ssh.options import choose_config_file
 from outpost.ssh.tunnel import Tunnel
 
-__all__ = ["CommandFailed", "Host", "Result", "SshError", "Tunnel", "Unreachable", "choose_config_file"]
+__all__ = [
+    "ONLY_OWNER_FOR_NEW_FILES",
+    "SSH_USER",
+    "CommandFailed",
+    "Host",
+    "Result",
+    "SshError",
+    "Tunnel",
+    "Unreachable",
+    "choose_config_file",
+]

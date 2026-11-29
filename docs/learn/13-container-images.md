@@ -225,13 +225,19 @@ keeps the token per scope in `self._tokens`, and sets it as `http.bearer`. Docke
 For Gitea, [`gitea/packages.py`](../../outpost/gitea/packages.py) passes `token_url`:
 
 ```python
-        return oci.Registry(self.http, token_url=f"{self.http.base}/v2/token")
+        return oci.Registry(copy.copy(self.http), token_url=f"{self.http.base}/v2/token")
 ```
 
 Gitea's challenge names a realm at Gitea's public URL, `https://gitea.internal/v2/token`. The laptop
 reaches Gitea only through the ssh tunnel, at `https://127.0.0.1:<port>`, and may not resolve the
 public name at all ([chapter 09](09-http-and-proxies.md)). So the token is fetched from the tunnel's
 address instead of the realm.
+
+The registry gets a *copy* of the client's `Http`: same URL, CA, Host header and Basic auth, but its
+own `bearer`. Sharing one `Http` meant the registry token, once set, went with every later API call of
+the client too, because a bearer token wins over Basic auth
+(`test_api_calls_after_an_image_push_keep_basic_auth` in
+[`tests/test_gitea_client.py`](../../tests/test_gitea_client.py)).
 
 ### Pushing
 

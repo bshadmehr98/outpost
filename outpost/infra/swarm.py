@@ -18,7 +18,7 @@ def setup(ctx: NodeContext, hosts: list[Host], log=print) -> dict:
     facts = {}
     for host in hosts:
         facts[host.alias] = node.prepare_node(host, ctx, log)
-        node.install_docker(host, ctx, log)
+        node.install_docker(host, ctx, facts[host.alias]["ip"], log)
     manager, workers = hosts[0], hosts[1:]
     manager_ip = facts[manager.alias]["ip"]
     join_token = _start_swarm(manager, manager_ip, ctx.args, log)

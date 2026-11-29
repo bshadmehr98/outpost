@@ -136,4 +136,7 @@ Upload sends the kinds in this order: files, pypi, npm, apt, apk, rpm, images. T
 config image, one layer of text files from `outpost/client_config/`, and pushes it as
 `gitea.lab/pkgs/config:latest`; Dockerfiles copy from it with `COPY --from=gitea.lab/pkgs/config / /`.
 `state/upload.json` records which apt distros, Alpine branches and RPM distros the image was built
-for, and node setup reads it.
+for, and node setup reads it. Those are the ones Gitea serves: the candidates are the last record
+and the box, and each one is kept only when Gitea answers its probe (`dists/<suite>/Release`,
+`APKINDEX.tar.gz`, `repodata/repomd.xml`). Uploading a smaller box later, such as only new images,
+keeps the sources already there.

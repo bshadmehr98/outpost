@@ -71,7 +71,7 @@ The workspace is the database. There is no other store, no daemon and no lock.
 - `Workspace` ([../outpost/workspace.py](../outpost/workspace.py)) is the folder. Every name in the
   layout is a constant there, joined to the root by a property (`workspace.box_dir`). It reads and
   writes state (`read_state`, `write_state`: sorted, indented JSON) and secrets (`read_secret`,
-  `write_secret`: mode 600). `Workspace.open(root)` needs a `servers.yml`;
+  `write_secret`: mode 600 from the file's creation). `Workspace.open(root)` needs a `servers.yml`;
   `Workspace.create(target)` copies the template and keeps files that are already there.
 - `AirGappedSystem` ([../outpost/system.py](../outpost/system.py)) is the one context object every
   command gets. It holds and reads; it decides nothing.
@@ -208,7 +208,7 @@ valid `servers.yml`) or only the workspace (needs a `servers.yml`, but works whi
 | `gitea setup` | system | installs or upgrades Gitea and seals its server (§4.3) | §4.3 | a step failed |
 | `gitea info` | system | prints `state/gitea.json` and the server's seal status | nothing | Gitea was never set up |
 | `gitea backup [--out DIR] [--keep-on-server]` | system | stops Gitea, archives `/var/lib/gitea/data` and `/etc/gitea`, starts it, copies the archive to the laptop | `backups/gitea-<name>-<stamp>.tar.gz`, `state/backup.json` | Gitea is not installed |
-| `gitea restore <archive>` | system | copies the archive up, moves the current data aside, extracts, puts the laptop's certificate back, starts Gitea, checks the token | `state/gitea.json` (`restored_from`, `restored_at`) | the archive is missing, or Gitea is not installed |
+| `gitea restore <archive>` | system | checks the archive (its sha256 against `state/backup.json` for the same file name, then `tar -tzf` on the server), copies it up, keeps the current data and `/etc/gitea` aside, extracts, puts the laptop's certificate back, starts Gitea, checks the token; puts the data and config from before back when a step after that fails | `state/gitea.json` (`restored_from`, `restored_at`) | the archive is missing, differs from the recorded sha256 or cannot be read; Gitea is not installed; or the extraction or the start failed (the old data is then back) |
 | `upload [source ...]` | system | checks the box, pushes every kind, builds and pushes the config image (§4.4) | `state/upload.json` | a source is missing, the signature or manifest does not match |
 | `infra setup <name>` | system | every node: prepare, runtime; the runner on the first node; then verify (§4.5) | `state/infra-<name>.json`, `state/verify-<name>.json`, `state/hosts/` | a step failed, or a verification failed |
 | `infra verify <name>` | system | runs the verifications on every node; changes nothing on them | `state/verify-<name>.json`, `state/hosts/` | a verification failed |
@@ -224,7 +224,7 @@ valid `servers.yml`) or only the workspace (needs a `servers.yml`, but works whi
 | `lab up [--small]` / `lab down` | workspace | starts (from scratch) or removes the lab containers; `up` writes `lab/` and `servers.yml` and forgets the old servers' state, token and password | `lab/`, `servers.yml` | Docker failed |
 | `hosts [--refresh]` | system | prints the cached facts, or asks every server again; names servers not at the pinned versions | `state/hosts/<alias>.json` (with `--refresh`, or when there is no cache) | |
 | `report [--out FILE]` | workspace | the proof report, one HTML page, from `state/` and `servers.yml` if it loads | `state/report.html` | never because of the verdict; it prints it |
-| `pki rotate` | system | moves the CA and Gitea's certificate to `pki/archive/<stamp>` and `secrets/archive/<stamp>`, runs `gitea setup`, pushes the config image, sets up every set-up infrastructure again | as those steps | Gitea was never set up, or an infrastructure did not verify |
+| `pki rotate` | system | moves the CA and Gitea's certificate to `pki/archive/<stamp>` and `secrets/archive/<stamp>`, runs `gitea setup`, pushes the config image, runs `proxy setup` and `proxy verify` again when `state/proxy.json` exists, sets up every set-up infrastructure again; `==> [n/4]` with the proxy, `[n/3]` without | as those steps | Gitea was never set up, or an infrastructure or the proxy did not verify |
 
 The help text (`outpost --help`) is the docstring of [../outpost/cli/__init__.py](../outpost/cli/__init__.py)
 and lists the flow in this order. The full reference is [docs/reference/cli.md](../docs/reference/cli.md).
@@ -238,8 +238,10 @@ and lists the flow in this order. The full reference is [docs/reference/cli.md](
    reports; refuse a server of another CPU type.
 2. **certificates**: make the CA (once) and Gitea's certificate for its name and IP; a certificate
    whose names differ from the wanted ones is made again.
-3. **binary**: the pinned Gitea from `box/files/gitea/<version>/gitea`. When an older version runs,
-   take a backup first (§4.2), then replace the binary. Install `git` if it is missing. Make the user
+3. **binary**: the pinned Gitea from `box/files/gitea/<version>/gitea`. Versions compare as numbers
+   (`28.2.0+dev` is `28.2.0`). When an older version runs, take a backup first (§4.2), then replace
+   the binary; when a newer one runs, stop with an error and change nothing (Gitea cannot run an
+   older binary on a migrated database). Install `git` if it is missing. Make the user
    `git` and its folders, write the certificate, keep the Gitea name in `/etc/hosts`.
 4. **configuration and service**: write `app.ini` once (its secrets are made on the server by
    `gitea generate secret`); write the unit on every run; restart; wait until
@@ -271,14 +273,20 @@ them. Runners belong to the organisation, which is why the API token needs no ad
    folder (paths that would land outside it are refused).
 2. **Signature**: valid goes on; invalid stops with an error; no `manifest.sig`, or no
    `pki/box.pub`, prints a `warning:` line and goes on.
-3. Work out the Gitea and proxy endpoints; open the ssh tunnel to the Gitea server's port 443.
+3. Work out the Gitea and proxy endpoints; open the ssh tunnel to the Gitea server's port 443. Calls
+   to the tunnel (on 127.0.0.1) never use the laptop's `HTTP(S)_PROXY`; `fetch` does. The API client
+   sends Basic auth with the API token; the container registry works on its own copy of that `Http`,
+   so its bearer token never reaches an API call.
 4. **Manifest**: every file listed must be there with its sha256, before anything is sent.
 5. Upload the kinds in this order: files, pypi, npm, apt, apk, rpm, images. Gitea answers 409 for a
    file it has; that counts as "already there". An image counts as uploaded only when Gitea got a new
    blob or the tag moved, and no manifest is sent when the tag already names it.
 6. **Config image**: built on the laptop from the client files (§7.4) for the apt suites, Alpine
-   branches and RPM groups in the box, with each registry's key only when Gitea holds that kind;
-   pushed as `<gitea name>/<org>/config:latest`.
+   branches and RPM groups Gitea serves: the candidates are those `state/upload.json` recorded and
+   those in the box, and each stays only when Gitea answers its probe (`dists/<suite>/Release`,
+   `<branch>/main/<arch>/APKINDEX.tar.gz`, `repodata/repomd.xml`), so a smaller box keeps what is
+   there. Each registry's key only when Gitea holds that kind; pushed as
+   `<gitea name>/<org>/config:latest`.
 7. Write `state/upload.json`.
 
 ### 4.5 `infra setup`, step by step
@@ -289,7 +297,7 @@ Gitea must be set up first (its address and the CA are needed). For each node, `
 1. read the facts; refuse a node of another CPU type;
 2. **names**: the Gitea line (and the proxy's, when it runs on its own server) in `/etc/hosts`, and
    the boot unit that keeps them;
-3. **client files**: pip, npm, apt CA, Docker DNS and CA, CoreDNS config, profile, proxy settings;
+3. **client files**: pip, npm, apt CA, Docker's CA, CoreDNS config, profile, proxy settings;
 4. **trust**: the CA in the system trust store (`update-ca-certificates` or `update-ca-trust`);
 5. **reach**: `curl --cacert` Gitea's `/api/v1/version`, or stop with a clear error;
 6. **OS packages**, by family from `/etc/os-release` (`ID`, `ID_LIKE`; unknown is apt): fetch Gitea's
@@ -299,7 +307,8 @@ Gitea must be set up first (its address and the CA are needed). For each node, `
 7. **seal** (§8);
 8. **node DNS**: CoreDNS from Gitea, and its unit.
 
-Then the type's setup installs the runtime from Gitea (Docker and the plugins, or k3s), the runner
+Then the type's setup installs the runtime from Gitea (Docker, `daemon.json` and the plugins, or
+k3s with `registries.yaml`; each restarted only when what it reads at start changed, G-1), the runner
 is installed on the first node and registered once, `state/infra-<name>.json` is written, and every
 node is verified (§9, G-9).
 
@@ -420,7 +429,7 @@ No state file holds a token, password or key.
 | `fetch.json` | `fetch` ([fetch/__init__.py](../outpost/fetch/__init__.py)) | one key per kind fetched: `images` `{pulled, skipped, failed}`, `pypi` `{files, failed}`, `npm` and `files` `{downloaded, skipped, failed}`, `apt`/`apk`/`rpm` `{<distro>: file count}`, or `{error}` for a kind that failed whole; `manifest` `{files, bytes}` |
 | `gitea.json` | `gitea setup` (step 5), `gitea restore` | `name`, `ip`, `org`, `user`, `version`, `host`; after a restore also `restored_from`, `restored_at` |
 | `backup.json` | `gitea backup` | `file`, `bytes`, `sha256`, `when`, `gitea`, `host` |
-| `upload.json` | `upload` | `distros`, `apk_branches`, `rpm_distros` (what the config image was built for, and what nodes get sources for), `stats` (`{kind: {uploaded, exists}}` and `config_image`), `source` |
+| `upload.json` | `upload` | `distros`, `apk_branches`, `rpm_distros` (what Gitea serves, out of the last record and the box: what the config image was built for, and what nodes get sources for), `stats` (`{kind: {uploaded, exists}}` and `config_image`), `source` |
 | `infra-<name>.json` | `infra setup` | `type`, `nodes` (`{alias: facts}`), `manager` (swarm) or `server` (k3s), `runner` `{node, labels}` |
 | `verify-<name>.json` | `infra setup`, `infra verify` | `result` (`ok` or `problems`), `nodes` (`{alias: [{name, ok, detail}]}`) |
 | `check-<infra>.json` | `check` | `results`: `[{name, node, ok, steps: [{run, ok, output}]}]` (output: the last 2000 characters) |
@@ -434,7 +443,8 @@ The dashboard and the report read these files; neither needs a server to show th
 ## 7. What lands on each server
 
 Every file is written whole by `Host.write` (root-owned, mode 0644 unless said) or by a short
-script; nothing is a daemon of Outpost's own.
+script; nothing is a daemon of Outpost's own. `Host.write` leaves a file that already holds the
+same content alone (its mtime too) and returns whether it changed.
 
 ### 7.1 The Gitea server
 
@@ -443,7 +453,7 @@ and [../outpost/egress.py](../outpost/egress.py).
 
 | path | what |
 |---|---|
-| `/usr/local/bin/gitea` | the pinned binary, from the box (0755) |
+| `/usr/local/bin/gitea` | the pinned binary, from the box (0755, `root:root`) |
 | `/etc/gitea/app.ini` | written once (0640, `git:git`): HTTPS on 443 with the certificate below, `OFFLINE_MODE`, SQLite at `/var/lib/gitea/data/gitea.db`, packages and Actions on (no size limits), registration off, built-in ssh on 2222, LFS on |
 | `/etc/gitea/gitea.crt`, `/etc/gitea/gitea.key` | Gitea's certificate and key (the key 0640, `root:git`) |
 | `/var/lib/gitea/{custom,data,log}` | the data; the user `git` owns it |
@@ -451,8 +461,11 @@ and [../outpost/egress.py](../outpost/egress.py).
 | `/usr/local/sbin/outpost-hosts`, `outpost-hosts.service` | keeps `<ip> <gitea name>` in `/etc/hosts` at every boot |
 | `/usr/local/sbin/outpost-egress`, `outpost-egress.service`, `/var/log/outpost-egress.log` | the seal (§8) |
 | the `git` package | installed with apt or dnf when missing |
-| `/var/tmp/outpost-backups/` | backup and restore archives, removed after the copy (unless `--keep-on-server`) |
+| `/var/tmp/outpost-backups/` | backup and restore archives, removed after the copy (unless `--keep-on-server`); the folder 0700 and owned by the ssh user, each archive 0600 |
 | `/var/lib/gitea/data.before-restore-<stamp>` | the data a restore replaced |
+
+| `/var/tmp/outpost-backups/` | backup and restore archives, removed after the copy (unless `--keep-on-server`) |
+| `/var/lib/gitea/data.before-restore-<stamp>`, `/etc/gitea.before-restore-<stamp>` | the data and config a restore replaced (the config copied with `cp -a`, so its modes stay); put back by the restore itself when it fails |
 
 With the egress proxy on the Gitea server, also §7.3.
 
@@ -468,7 +481,7 @@ and the type modules. Reference: [docs/architecture/nodes.md](../docs/architectu
 | `/etc/pip.conf` | `index-url` and `cert` (exactly three lines) | always |
 | `/etc/npmrc`, `/usr/local/etc/npmrc` | `registry` and `cafile` | always |
 | `/etc/apt/apt.conf.d/99outpost` | `Acquire::https::CaInfo` | always |
-| `/etc/docker/daemon.json` | `{"dns": [<node ip>]}`; no `registry-mirrors` | always |
+| `/etc/docker/daemon.json` | `{"dns": [<node ip>]}`; no `registry-mirrors`; written by the Docker step | compose, swarm |
 | `/etc/docker/certs.d/<gitea name>/ca.crt` | the CA for Docker's registry client | always |
 | `/etc/outpost/Corefile`, `/etc/outpost/resolv.conf` | CoreDNS's config (bind the node's IP, answer from `/etc/hosts`, forward the rest); `nameserver <node ip>` for k3s | always |
 | `/etc/profile.d/outpost.sh` | `PIP_INDEX_URL`, `PIP_CERT`, `NPM_CONFIG_REGISTRY`, `NPM_CONFIG_CAFILE`, and the proxy variables | always |
@@ -480,6 +493,10 @@ and the type modules. Reference: [docs/architecture/nodes.md](../docs/architectu
 | rpm: `/etc/outpost/gitea-rpm.asc`, `/etc/yum.repos.d/outpost.repo`, `/etc/yum.repos.d.disabled/` | the key; one `[outpost-<distro>]` section per group (`gpgcheck=1`, `sslcacert`); the stock `*.repo` files moved aside | RHEL family |
 | `/usr/local/sbin/outpost-egress`, `outpost-egress.service`, `/var/log/outpost-egress.log` | the seal (§8) | always |
 | `/usr/local/bin/coredns`, `/etc/systemd/system/outpost-dns.service` | CoreDNS from Gitea | always, after the seal |
+| `/usr/local/bin/docker*`, `/etc/systemd/system/docker.service`, `/usr/local/lib/docker/cli-plugins/docker-{compose,buildx}`, group `docker` | Docker's static binaries and the plugins, from Gitea; the daemon is restarted when the binaries were replaced or `daemon.json` or the unit changed, and only then | compose, swarm |
+| `/etc/rancher/k3s/registries.yaml`, `/var/lib/rancher/k3s/agent/images/k3s-airgap-images.tar.gz`, `/usr/local/bin/k3s`, the installer's `k3s.service` or `k3s-agent.service` | k3s from Gitea, installed with `INSTALL_K3S_SKIP_DOWNLOAD=true` and `--node-ip <the node's ip>` on the server and every agent; containerd trusts the CA for the Gitea name; no `docker.io` entry. `registries.yaml` is written on every setup and k3s restarted when it changed | k3s |
+| `/etc/rancher/k3s/outpost-install-exec` | the `INSTALL_K3S_EXEC` k3s was last installed with (mode 0600, never the token), written after the installer succeeds; the installer runs again when it differs | k3s |
+
 | `/usr/local/bin/docker*`, `/etc/systemd/system/docker.service`, `/usr/local/lib/docker/cli-plugins/docker-{compose,buildx}`, group `docker` | Docker's static binaries and the plugins, from Gitea; the daemon is restarted on a version change, and when it runs another version than the binaries | compose, swarm |
 | `/etc/rancher/k3s/registries.yaml`, `/var/lib/rancher/k3s/agent/images/k3s-airgap-images.tar.gz`, `/usr/local/bin/k3s`, the installer's `k3s.service` or `k3s-agent.service` | k3s from Gitea, installed with `INSTALL_K3S_SKIP_DOWNLOAD=true`; containerd trusts the CA for the Gitea name; no `docker.io` entry | k3s |
 | ConfigMap `default/outpost-proxy` | the proxy variables for pods (`envFrom`, optional) | k3s server, with a proxy (deleted without) |
@@ -533,8 +550,13 @@ Reference: [docs/architecture/egress.md](../docs/architecture/egress.md). Code:
 
 - `seal` builds the chain `OUTPOST` in the `filter` table (ending in REJECT) and again in the
   `security` table (ending in DROP), for `iptables` and, when present, `ip6tables`; then hooks it.
+  When there is no `ip6tables` and IPv6 is on (some interface other than `lo` has
+  `disable_ipv6` = 0), it does all of that for IPv4, then logs it, says what to do on stderr and
+  exits 1, so IPv4 is sealed and the seal step fails ([0004](changes/0004-seal-at-boot-and-ipv6.md)).
 - `open` removes every hook; the chains stay, inert.
-- `status` prints `sealed` when `filter OUTPUT` jumps to the chain (or to `OUTPOST-OUT`), else `open`.
+- `status` prints `sealed` when, for `iptables` and (when present) `ip6tables`, `OUTPUT` (to the
+  chain, or to `OUTPOST-OUT`) and `FORWARD` jump to it in both `filter` and `security`, and IPv6 is
+  not left open as above; `open` when no IPv4 `OUTPUT` hook is there; else `partly sealed`.
 - `seal` and `open` append `<date -Is> <SUDO_USER or root> seal|open <reason>` to
   `/var/log/outpost-egress.log`. Outpost passes the reason as one quoted argument.
 
@@ -565,8 +587,8 @@ Hooks, each inserted at position 1 once (`hook` checks with `-C` first):
 
 The kernel checks `security` after `filter`, and an ACCEPT in `filter` does not skip it, so rules
 Docker, kube-proxy, kube-router or flannel put at the top of `filter FORWARD` cannot let traffic
-out. The text of the script is kept stable: the verification "egress script is the current one"
-greps it for `build_chain $ipt security DROP`.
+out. The verification "egress script is the current one" greps the script for `ipv6_left_open`, a
+line only the current version has; a server running an older script fails it until setup runs again.
 
 ### 8.3 The one exception: the proxy host
 
@@ -623,15 +645,18 @@ Nothing is set on the Docker daemon or the k3s unit: image pulls keep going to G
 
 | unit | ordering |
 |---|---|
-| `outpost-hosts.service` (oneshot) | after `network.target`, `cloud-init.service`, `cloud-final.service`; before `outpost-dns`, `docker`, `k3s`, `k3s-agent`, `gitea` |
-| `outpost-egress.service` (oneshot, `seal boot`) | after `network.target`; before `docker`, `k3s`, `k3s-agent` |
+| `outpost-egress.service` (oneshot, `seal boot`) | `DefaultDependencies=no`; after `local-fs.target`, `systemd-modules-load.service`, `cloud-init-local.service` and the firewall loaders (`firewalld`, `ufw`, `netfilter-persistent`, `iptables`, `ip6tables`, `nftables`); before `network-pre.target` (which it wants), `shutdown.target`, `docker`, `k3s`, `k3s-agent` |
+| `outpost-hosts.service` (oneshot) | after `network.target`, `cloud-init.service`, `cloud-init-network.service` (cloud-init's init stage, which runs `update_etc_hosts`); before `outpost-dns`, `docker`, `k3s`, `k3s-agent`, `gitea` |
 | `outpost-dns.service` | after `network-online.target`; before `docker`, `k3s`, `k3s-agent` |
 | `docker.service` (Outpost's) | after `network-online.target`, `outpost-egress.service` |
 | `outpost-runner.service` | after `network-online.target`, `outpost-egress`, `docker`, `k3s` |
 | `outpost-proxy.service` | after `network-online.target`, `outpost-egress.service` |
 
-So the seal is in place before any container runtime starts, and the `security` table keeps it
-effective whatever the runtimes add later.
+So the seal is in place before any network interface is configured, as Debian's
+`netfilter-persistent.service` is, and the `security` table keeps it effective whatever the
+runtimes add later. `outpost-hosts` is not ordered after `cloud-final.service`: that one is after
+`multi-user.target`, which wants `outpost-hosts`, and the cycle made systemd drop a start job
+([0004](changes/0004-seal-at-boot-and-ipv6.md)).
 
 ## 9. Guarantees
 
@@ -643,9 +668,18 @@ it is true.
 `upload` again changes nothing that is already right: versions are compared before an install,
 tokens are checked against the server, `app.ini` is written once, a swarm is not initialised twice,
 a runner Gitea knows is not registered again, a file Gitea has is answered 409 and counted as
-"already there", and an image blob or tag Gitea has is not sent again.
+"already there", and an image blob or tag Gitea has is not sent again. A file that already holds
+the same content is not rewritten, and a runtime is restarted only when what it reads at start
+changed: Docker when its binaries, `daemon.json` or unit changed; k3s when `registries.yaml`
+changed, and reinstalled when its version or command line changed. The other half holds too: a
+changed input (a new node address, Gitea name or CA, `args:`) reaches the running runtime on the
+next run ([0007](changes/0007-node-config-stays-current.md)).
 Tests: `tests/test_gitea_setup.py::test_setup_is_idempotent`;
-`tests/test_infra.py::test_compose_setup_skips_installed_docker`, `test_swarm_init_and_join`;
+`tests/test_ssh.py::test_a_write_replaces_the_file_only_when_its_content_differs`;
+`tests/test_infra.py::test_compose_setup_skips_installed_docker`, `test_swarm_init_and_join`,
+`test_docker_restarts_only_when_its_config_changed`,
+`test_k3s_second_run_restarts_nothing_and_a_new_gitea_name_restarts_k3s`,
+`test_k3s_runs_the_installer_again_when_its_command_line_changed`;
 `tests/test_gitea_client.py::test_an_image_gitea_already_has_counts_as_already_there`,
 `test_generic_upload_and_exists`. No test runs a whole `infra setup` or `proxy setup` twice yet.
 
@@ -663,10 +697,14 @@ lines of §8.2, ends in REJECT in `filter` and DROP in `security`, and is hooked
 Tests: `tests/test_infra.py::test_egress_script`;
 `tests/integration/test_full_flow.py::test_4_infra_setup_and_verify`, `test_6_egress_toggle`.
 
-**G-4. The seal and the Gitea name come back at boot, before Docker and k3s.**
-Tests: `tests/test_infra.py::test_egress_script` (`Before=docker.service`),
+**G-4. The seal comes back at boot before the network, and the Gitea name before Docker and k3s,
+with no ordering cycle.**
+Tests: `tests/test_egress.py::test_seal_unit_starts_before_the_network`,
+`tests/test_infra.py::test_egress_script` (`Before=docker.service`),
+`test_hosts_unit_runs_after_the_stage_that_rewrites_etc_hosts`,
 `test_compose_setup_configures_node_then_installs_docker_from_gitea` (`outpost-hosts`);
-`tests/integration/test_full_flow.py::test_10_reboot_keeps_the_seal_and_the_apps`.
+`tests/integration/test_full_flow.py::test_10_reboot_keeps_the_seal_and_the_apps`. No test boots
+a cloud image, so the absence of a cycle with cloud-init is checked by reading the units.
 
 **G-5. Containers and pods are sealed too, not only the server itself.** Every runtime has an egress test
 from inside a container or pod.
@@ -737,9 +775,11 @@ Tests: `tests/test_gitea_setup.py::test_the_token_is_never_on_a_command_line`,
 `test_token_works_hands_curl_the_header_on_stdin`, `test_admin_password_never_on_a_command_line`;
 `tests/test_demo.py::test_runner_labels_and_install` (no `--token`).
 
-**G-14. Secrets stay in `secrets/`, mode 600.** No state file, log line, error message or report
+**G-14. Secrets stay in `secrets/`, mode 600 from their creation.** A secret file is never more open
+than 600, not even before its value is written. No state file, log line, error message or report
 holds a token, password or key.
-Tests: `tests/test_workspace.py::test_state_and_secrets` (mode 600); `tests/test_box.py::test_signing`
+Tests: `tests/test_workspace.py::test_state_and_secrets` (mode 600),
+`test_a_secret_is_600_before_its_value_is_written`; `tests/test_box.py::test_signing`
 (the box key is 600). That no state file, log or report holds a secret: no test yet.
 
 **G-15. A box is checked before anything is uploaded.** Every file must match the manifest's
@@ -753,8 +793,11 @@ stops on a mismatching manifest or an invalid signature: no test yet.
 
 **G-16. Nodes use Gitea only, over TLS they verify.** Every client points at Gitea and trusts the
 private CA; no insecure flag is written anywhere; stock package sources are moved aside (on nodes)
-or overwritten (in the config image); a source is written only for what Gitea serves.
-Tests: `tests/test_infra.py::test_client_files_point_everything_at_gitea`,
+or overwritten (in the config image); a source is written only for what Gitea serves, and an
+upload keeps the sources Gitea serves even when its box holds fewer.
+Tests: `tests/test_gitea_client.py::test_a_smaller_box_keeps_the_package_sources_gitea_has`,
+`test_upload_records_what_gitea_serves_after_a_smaller_box`;
+`tests/test_infra.py::test_client_files_point_everything_at_gitea`,
 `test_client_files_for_apk_and_rpm_point_at_gitea_only`,
 `test_prepare_node_on_alpine_configures_apk_and_parks_the_stock_repositories`,
 `test_prepare_node_on_rocky_configures_dnf_and_parks_the_stock_repo_files`,
@@ -776,11 +819,20 @@ refused before anything is installed.
 Tests: `tests/test_day_two.py::test_arm64_changes_every_download_name`,
 `test_setup_refuses_a_node_of_the_wrong_architecture`, `test_servers_yml_arch_key`.
 
-**G-19. A Gitea upgrade takes a backup first; backups land in the workspace and are hashed.**
+**G-19. A Gitea upgrade takes a backup first and never downgrades; backups land in the workspace
+and are hashed; a restore checks the archive before it stops Gitea, and puts the old data back when
+it fails.**
 Tests: `tests/test_day_two.py::test_gitea_setup_backs_up_before_upgrading`,
 `test_backup_pauses_gitea_archives_and_copies_home`,
 `test_backup_hashes_the_archive_in_chunks_whatever_its_size`,
-`test_restore_moves_current_data_aside_and_checks_the_token`;
+`test_restore_moves_current_data_aside_and_checks_the_token`,
+`test_restore_refuses_an_archive_tar_cannot_read`,
+`test_restore_refuses_an_archive_whose_sha256_differs_from_the_backup`,
+`test_restore_puts_the_old_data_back_when_gitea_does_not_start`,
+`test_restore_says_the_old_data_is_back_when_extracting_fails`,
+`test_restore_swap_puts_the_old_data_back_when_extracting_fails`;
+`tests/test_gitea_setup.py::test_setup_refuses_to_downgrade_a_newer_gitea`,
+`test_setup_leaves_the_same_version_with_a_build_suffix`, `test_gitea_versions_compare_as_numbers`;
 `tests/test_cli_commands.py::test_gitea_backup_goes_to_the_workspace_backups_by_default`;
 `tests/integration/test_full_flow.py::test_2b_backup_and_restore`.
 
@@ -831,7 +883,35 @@ nothing of `infra`. No test checks the whole table yet.
 navigation.** Tests: `tests/test_docs.py::test_relative_links_resolve`,
 `test_every_docs_page_is_in_the_navigation`.
 
-**G-28. The report says "Sealed and verified" only when nothing is known to be wrong.** Every
+**G-28. IPv6 is sealed or off.** A server never reports `sealed` while IPv6 can carry traffic and
+has no rules: without `ip6tables` and with IPv6 on, `seal` fails after sealing IPv4, and `status`
+says `partly sealed`. The verification "ipv6 sealed too" proves it from the kernel's rules.
+Tests: `tests/test_egress.py::test_seal_without_ip6tables_fails_when_ipv6_is_on_and_keeps_ipv4_sealed`,
+`test_seal_without_ip6tables_is_sealed_when_ipv6_is_off`, `test_status_needs_every_hook`,
+`test_ipv6_verification_passes_only_when_ipv6_is_sealed_or_off`.
+
+**G-29. Files with secrets on a server are only for root and the ssh user, from their first byte;
+a token goes only where it belongs.** `Host.write` makes a new file 600 before its content (then
+`chmod`s it to the mode asked); `Host.put` stages in a fresh `mktemp -d` folder of the ssh user and
+installs the file `root:root` with its mode before it is moved into place; Gitea's backup folder is
+0700 for the ssh user and its archives 0600 (and 0600 on the laptop). The registry's bearer token
+stays on the registry's own `Http` and never follows a redirect to another host, and calls to the tunnel on 127.0.0.1 never go through the
+laptop's proxy.
+Tests: `tests/test_ssh.py::test_write_never_creates_the_file_more_open_than_600`,
+`test_put_stages_in_a_private_folder_and_installs_owned_by_root`,
+`test_put_removes_the_staging_folder_when_scp_fails`;
+`tests/test_day_two.py::test_backup_folder_and_archive_are_private_to_the_ssh_user`,
+`test_restore_moves_current_data_aside_and_checks_the_token`;
+`tests/test_gitea_client.py::test_api_calls_after_an_image_push_keep_basic_auth`;
+`tests/test_http.py::test_the_tunnel_on_this_machine_never_goes_through_the_laptops_proxy`,
+`test_mirrors_go_through_the_laptops_proxy`, `test_the_token_is_not_sent_on_to_where_a_redirect_points`.
+
+**G-30. `pki rotate` reaches every server that holds the CA**: Gitea, the nodes of every set-up
+infrastructure, and the egress proxy host when `proxy setup` has run.
+Tests: `tests/test_day_two.py::test_rotate_sets_up_a_proxy_on_its_own_host_again`,
+`test_rotate_without_a_proxy_has_three_steps`.
+
+**G-31. The report says "Sealed and verified" only when nothing is known to be wrong.** Every
 server in `servers.yml` answered when last inspected and is sealed, none runs another version than
 the pinned one (Docker's is the daemon's; a daemon that does not answer is drift), every
 verification passed, the demo reports no internet, and one infrastructure was verified. A server
@@ -893,7 +973,10 @@ design:
 - **Root on a server can open the seal.** The log shows it when the script is used.
 - **One Gitea, no HA**; backups are a command, scheduling them is yours.
 - **DNS (port 53) is open to any resolver**, and private ranges are allowed; IPv6 outbound is
-  rejected entirely.
+  rejected entirely, and a server with IPv6 on needs `ip6tables` (or IPv6 off) to be sealed.
+- **The cloud metadata service (`169.254.169.254`) is not allowed.** The seal starts before the
+  network at boot, so cloud-init's network stage cannot reach it after the first boot; most clouds
+  are found in the local stage, which runs first. Add it to a server's `allow:` where a cloud needs it.
 - **Named exceptions are HTTP and HTTPS only, by opt-in**; an allowed name is allowed for every
   workload that opts in. On Rocky, Alma and CentOS Stream tinyproxy is in EPEL, which the rpm
   fetcher does not mirror.

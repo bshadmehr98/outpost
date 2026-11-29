@@ -12,7 +12,7 @@ def setup(ctx: NodeContext, hosts: list[Host], log=print) -> dict:
     facts = {}
     for host in hosts:
         facts[host.alias] = node.prepare_node(host, ctx, log)
-        node.install_docker(host, ctx, log)
+        node.install_docker(host, ctx, facts[host.alias]["ip"], log)
     return {"nodes": facts}
 
 

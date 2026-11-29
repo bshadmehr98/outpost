@@ -9,8 +9,12 @@ with a systemd unit that re-applies it at boot. `outpost egress <target> seal|op
 ```
 outpost-egress seal [reason]     build the chains and hook them
 outpost-egress open [reason]     unhook them (the chains stay, inert)
-outpost-egress status            sealed | open
+outpost-egress status            sealed | partly sealed | open
 ```
+
+`status` says `sealed` only when every hook below is in place, in both tables, for IPv4 and (when
+`ip6tables` exists) IPv6, and IPv6 is not left open. `open` means no IPv4 `OUTPUT` hook; anything
+in between is `partly sealed`, which the report and the dashboard count as not sealed.
 
 Every `seal` and `open` appends a line to `/var/log/outpost-egress.log` with the time, the user,
 the action and the reason. `status` writes nothing.
@@ -30,6 +34,16 @@ The chain `OUTPOST` returns (lets through) in this order and rejects everything 
 
 When `ip6tables` exists, IPv6 gets the same chain, in both tables, that allows loopback, replies
 and link-local (`fe80::/10`) and rejects the rest; Gitea is reached over IPv4.
+
+When `ip6tables` does not exist and IPv6 is on (an interface other than `lo` has
+`/proc/sys/net/ipv6/conf/<if>/disable_ipv6` at 0), `seal` puts in every IPv4 rule, then fails:
+
+```
+IPv6 is on but ip6tables is missing, so IPv6 traffic is not sealed. Install ip6tables (part of the iptables package on Debian, Ubuntu and the RHEL family), or turn IPv6 off (net.ipv6.conf.all.disable_ipv6=1 and net.ipv6.conf.default.disable_ipv6=1), then seal again.
+```
+
+so the setup stops at its seal step instead of reporting a seal with a hole in it. The
+verification `ipv6 sealed too` checks the same from the kernel's rules.
 
 ## Where it is hooked, and why twice
 
@@ -80,11 +94,34 @@ iptables -C FORWARD -j OUTPOST && iptables -t security -C FORWARD -j OUTPOST
 
 ## Boot
 
-`outpost-egress.service` is a oneshot unit, `After=network.target` and
-`Before=docker.service k3s.service k3s-agent.service`, that runs `seal boot`. So the seal is in
-place before any container runtime starts, and thanks to the `security` table it stays effective
-whatever those runtimes add to `filter` afterwards.
-Verify's "egress seal survives reboot" checks that the unit is enabled.
+`outpost-egress.service` is a oneshot unit that runs `seal boot`. It is ordered like Debian's own
+firewall loader, `netfilter-persistent.service`:
+
+```ini
+DefaultDependencies=no
+Wants=network-pre.target local-fs.target systemd-modules-load.service
+After=local-fs.target systemd-modules-load.service
+After=cloud-init-local.service firewalld.service ufw.service netfilter-persistent.service iptables.service ip6tables.service nftables.service
+Before=network-pre.target shutdown.target
+Before=docker.service k3s.service k3s-agent.service
+Conflicts=shutdown.target
+```
+
+The network services (networkd, NetworkManager, ifupdown) wait for `network-pre.target`, so the seal
+is in before any interface is configured and before anything can connect out. It comes after the
+other firewall loaders, because one of them may flush every rule when it starts, and after
+cloud-init's local stage, which reads the cloud's metadata on a short-lived lease before the network
+is up. Docker and k3s come later still, and thanks to the `security` table the seal stays effective
+whatever they add to `filter` afterwards.
+
+One consequence: cloud-init's network stage, which runs after the network is up, cannot reach the
+metadata service at `169.254.169.254` on a sealed server. Most clouds are found in the local stage;
+where one is not, add that address to the server's `allow:`.
+
+Verify's "egress seal survives reboot" checks that the unit is enabled, and "egress seal starts
+before the network" that systemd loaded this ordering. A server set up by an Outpost before
+[change 0004](../../design/changes/0004-seal-at-boot-and-ipv6.md) gets the new unit with its next
+`gitea setup`, `infra setup` or `proxy setup`.
 
 ## Testing it yourself
 

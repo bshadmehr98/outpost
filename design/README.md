@@ -116,6 +116,8 @@ rule on every server that proves nothing else is reachable.
 | [`changes/0001-first-release.md`](changes/0001-first-release.md) | the design of the first release, 0.1.0 (implemented) |
 | [`changes/0002-readability-cleanup.md`](changes/0002-readability-cleanup.md) | the cleanup refactor: workspace, `AirGappedSystem`, layers, packages (implemented) |
 | [`changes/0003-agentic-environment.md`](changes/0003-agentic-environment.md) | the rules and tools for working in the repository, and the split of the docs (accepted) |
+| [`changes/0007-node-config-stays-current.md`](changes/0007-node-config-stays-current.md) | `infra setup` applies a changed `daemon.json`, `registries.yaml` or k3s command line and restarts nothing otherwise; agents get `--node-ip`; an upload keeps the package sources Gitea serves (accepted) |
+
 | [`changes/0008-verifications-and-report.md`](changes/0008-verifications-and-report.md) | verifications that prove what they say (exact matches, both halves, the daemon's version) and a stricter report verdict (accepted) |
 | [`history/`](history/README.md) | documents kept as they were when written, such as the cleanup's target map |
 

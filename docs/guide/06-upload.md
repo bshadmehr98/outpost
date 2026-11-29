@@ -84,7 +84,7 @@ A Dockerfile copies it in with one line, `COPY --from=config / /`, and every lat
 apt-get`, `pip install` or `npm install` in that build finds Gitea by itself. The image is
 built in memory on the laptop (Outpost has its own small OCI implementation, no Docker needed)
 and only includes apt lines, apk lines, rpm sections and their keys for distros and branches
-that actually exist in Gitea. It holds text files only, so it copies cleanly onto any base image.
+that actually exist in Gitea, whether this box brought them or an earlier one did. It holds text files only, so it copies cleanly onto any base image.
 
 `state/upload.json` records what went in; the dashboard uses it to warn when the box changed
 after the last upload.

@@ -18,13 +18,25 @@ the report and the dashboard: keep them as they are.
 
 import shlex
 
-from outpost import versions
+from outpost import egress, versions
 from outpost.client_config import PATH_APK_REPOS, PATH_CA, PATH_RPM_REPO
 from outpost.endpoints import GiteaEndpoint
 from outpost.infra.context import NodeContext
 from outpost.ssh import Host
 
 MARKER = "CHECK"  # the first field of each result line; on the wire since the first release
+
+# With ip6tables: OUTPUT (to OUTPOST, or OUTPOST-OUT on the proxy host) and FORWARD jump to the chain in
+# both tables. Without it: IPv6 is off on every interface but lo, so it carries nothing.
+IPV6_SEALED_OR_OFF = (
+    "if command -v ip6tables >/dev/null 2>&1; then "
+    "for t in filter security; do ip6tables -t $t -C FORWARD -j OUTPOST && "
+    f"{{ ip6tables -t $t -C OUTPUT -j OUTPOST 2>/dev/null || ip6tables -t $t -C OUTPUT -j {egress.OUT_CHAIN}; }} || exit 1; "
+    "done; echo 'ip6tables: sealed'; "
+    "else on=$(grep -lx 0 /proc/sys/net/ipv6/conf/*/disable_ipv6 2>/dev/null | grep -v /lo/ || true); "
+    "if [ -z \"$on\" ]; then echo 'no ip6tables, and IPv6 is off'; "
+    "else echo 'IPv6 is on but ip6tables is missing: install ip6tables or turn IPv6 off, then seal again'; false; fi; fi"
+)
 
 
 def node_verifications(ctx: NodeContext) -> list[tuple[str, str]]:
@@ -59,7 +71,13 @@ def node_verifications(ctx: NodeContext) -> list[tuple[str, str]]:
             "routed traffic sealed too (containers, pods)",
             "iptables -C FORWARD -j OUTPOST && iptables -t security -C FORWARD -j OUTPOST",
         ),
-        ("egress script is the current one", "grep -q 'build_chain $ipt security DROP' /usr/local/sbin/outpost-egress"),
+        # ipv6_left_open came with the seal that starts before the network (design/changes/0004)
+        ("egress script is the current one", f"grep -q ipv6_left_open {egress.SCRIPT_PATH}"),
+        (
+            "egress seal starts before the network",
+            output_contains("systemctl show -p Before --value outpost-egress.service", "network-pre.target"),
+        ),
+        ("ipv6 sealed too", IPV6_SEALED_OR_OFF),
         (
             f"coredns at pinned version {versions.COREDNS}",
             output_contains("/usr/local/bin/coredns -version", versions.COREDNS),

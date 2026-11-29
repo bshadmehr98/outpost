@@ -34,7 +34,7 @@ and `lab/`. `outpost pki rotate` moves the old CA and certificate to `pki/archiv
 | `state/fetch.json` | fetch | per kind: counts, failures; the box's size under `manifest` |
 | `state/gitea.json` | gitea setup, restore | name, ip, org, user, version, host; after a restore also `restored_from` and `restored_at` |
 | `state/backup.json` | gitea backup | the last archive: file, bytes, sha256, when, Gitea version, host |
-| `state/upload.json` | upload | stats per kind, apt distros, apk branches, rpm distros, source |
+| `state/upload.json` | upload | stats per kind; the apt distros, apk branches and rpm distros Gitea serves (from the last record and the box, each confirmed by Gitea: the config image's sources, and what node setup tries); source |
 | `state/infra-<name>.json` | infra setup | type, nodes with their facts (ip, distro), manager or server, runner |
 | `state/verify-<name>.json` | infra setup, verify | `result` (`ok` or `problems`), every verification per node |
 | `state/proxy.json` | proxy setup, verify | the egress proxy: host, ip, port, name, url, allow list, tinyproxy version, the host's distro, when, and the last `verify` result (its verifications under `checks`) |

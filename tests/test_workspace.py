@@ -62,6 +62,31 @@ def test_state_and_secrets(tmp_path):
     assert workspace.read_secret(GITEA_TOKEN) == "tok" and os.stat(path).st_mode & 0o777 == 0o600
 
 
+def test_a_secret_is_600_before_its_value_is_written(tmp_path, monkeypatch):
+    """A new secret, and one that was there more open, are 600 when the value goes in, not only after."""
+    workspace = Workspace(tmp_path)
+    workspace.secrets_dir.mkdir()
+    (workspace.secrets_dir / "old").write_text("x")
+    (workspace.secrets_dir / "old").chmod(0o644)
+    modes_when_written = []
+    real_write = os.write
+
+    def write_and_note_the_mode(fd, data):
+        modes_when_written.append(os.fstat(fd).st_mode & 0o777)
+        return real_write(fd, data)
+
+    monkeypatch.setattr(os, "write", write_and_note_the_mode)
+    old_umask = os.umask(0o022)
+    try:
+        workspace.write_secret("new", "tok")
+        workspace.write_secret("old", "tok")
+    finally:
+        os.umask(old_umask)
+    assert modes_when_written == [0o600, 0o600]
+    assert workspace.read_secret("new") == workspace.read_secret("old") == "tok"
+    assert (workspace.secrets_dir / "old").stat().st_mode & 0o777 == 0o600
+
+
 # -- AirGappedSystem ----------------------------------------------------------------------
 
 

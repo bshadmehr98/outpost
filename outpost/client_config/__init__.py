@@ -24,14 +24,14 @@ instead (infra/k3s.py).
     package_sources.py  client_files(), apt_source_line(), apk_repository_line(), rpm_repo_section(),
                         disabled_apt_sources(), disabled_os_sources()
     proxy_settings.py   proxy_env(), proxy_exports(), docker_client_config(), environment_script(), NO_PROXY_ENV
-    node_files.py       node_files(), corefile(), profile_script()
+    node_files.py       node_files(), docker_daemon_config(), corefile(), profile_script()
     config_image.py     config_image_files()
 
 Code outside this folder uses only the names below.
 """
 
 from outpost.client_config.config_image import config_image_files
-from outpost.client_config.node_files import corefile, node_files, profile_script
+from outpost.client_config.node_files import corefile, docker_daemon_config, node_files, profile_script
 from outpost.client_config.package_sources import (
     apk_repository_line,
     apt_source_line,
@@ -49,6 +49,7 @@ from outpost.client_config.paths import (
     PATH_CA,
     PATH_CA_DIR,
     PATH_COREFILE,
+    PATH_DOCKER_DAEMON_CONFIG,
     PATH_ENVIRONMENT,
     PATH_NODE_RESOLV_CONF,
     PATH_PROFILE,
@@ -76,6 +77,7 @@ __all__ = [
     "PATH_CA",
     "PATH_CA_DIR",
     "PATH_COREFILE",
+    "PATH_DOCKER_DAEMON_CONFIG",
     "PATH_ENVIRONMENT",
     "PATH_NODE_RESOLV_CONF",
     "PATH_PROFILE",
@@ -94,6 +96,7 @@ __all__ = [
     "disabled_apt_sources",
     "disabled_os_sources",
     "docker_client_config",
+    "docker_daemon_config",
     "environment_script",
     "node_files",
     "profile_script",
