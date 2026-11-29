@@ -124,6 +124,32 @@ def test_setup_needs_the_binary(workspace_dir):
         gitea.setup(AirGappedSystem.load(workspace_dir), log=lambda *_: None)
 
 
+def test_setup_refuses_to_downgrade_a_newer_gitea(prepared):
+    """A newer Gitea has migrated its database; the pinned, older binary would not start on it."""
+    system, host = prepared
+    host.responses.insert(0, (r"gitea --version", "Gitea version 29.0.0 built with go"))
+    with pytest.raises(RuntimeError, match=r"Gitea 29\.0\.0 runs there, newer than the 28\.2\.0") as raised:
+        gitea.setup(system, log=lambda *_: None)
+    assert "outpost/versions.py" in str(raised.value) and "remove /usr/local/bin/gitea" in str(raised.value)
+    assert host.puts == [] and not host.ran("systemctl stop gitea")  # nothing backed up, stopped or replaced
+    assert not (system.workspace.backups_dir).exists()
+
+
+def test_setup_leaves_the_same_version_with_a_build_suffix(prepared):
+    system, host = prepared
+    host.responses.insert(0, (r"gitea --version", "Gitea version 28.2.0+dev-12-gabc built with go"))
+    gitea.setup(system, log=lambda *_: None)
+    assert host.puts == []
+
+
+def test_gitea_versions_compare_as_numbers():
+    from outpost.gitea.setup.binary import version_numbers
+
+    assert version_numbers("28.2.0") == (28, 2, 0) and version_numbers("28.2.0+dev") == (28, 2, 0)
+    assert version_numbers("1.22.3") < version_numbers("28.2.0") < version_numbers("28.10.0")
+    assert version_numbers("dev") == ()  # unreadable: counts as older, so it is upgraded with a backup first
+
+
 def test_setup_replaces_a_token_this_gitea_does_not_accept(prepared):
     """After `lab down` and `lab up` (or a reinstall) the old secrets/gitea-token is unknown to Gitea."""
     system, host = prepared
