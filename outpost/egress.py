@@ -7,7 +7,7 @@
 
 What lands on the server:
     /usr/local/sbin/outpost-egress                 the script: seal|open|status [reason] (seal_script)
-    /etc/systemd/system/outpost-egress.service     seals again at every boot, before Docker and k3s
+    /etc/systemd/system/outpost-egress.service     seals again at every boot, before the network comes up
     /var/log/outpost-egress.log                    one line per seal and open, with who and why
 
 One chain, OUTPOST, built twice. In the `filter` table it ends in REJECT and is hooked into OUTPUT
@@ -238,10 +238,18 @@ build_out_chain() {  # <iptables|ip6tables> <table>: hooked into OUTPUT only
 
 # -- the boot unit, and the commands install_seal runs ---------------------------------
 
+# Ordered like Debian's netfilter-persistent.service: before the network is configured at all. After the
+# firewall loaders (one of them may flush every rule) and cloud-init's local stage, which ran before the
+# seal under the old unit too. Docker and k3s come after the network anyway; the line says what is protected.
 UNIT = f"""[Unit]
 Description=Outpost egress seal (block outbound internet at boot)
-After=network.target
+DefaultDependencies=no
+Wants=network-pre.target local-fs.target systemd-modules-load.service
+After=local-fs.target systemd-modules-load.service
+After=cloud-init-local.service firewalld.service ufw.service netfilter-persistent.service iptables.service ip6tables.service nftables.service
+Before=network-pre.target shutdown.target
 Before=docker.service k3s.service k3s-agent.service
+Conflicts=shutdown.target
 
 [Service]
 Type=oneshot
