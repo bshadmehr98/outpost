@@ -61,6 +61,7 @@ def backup(system: AirGappedSystem, out_dir: Path | None = None, keep_on_server:
     local = out_dir / name
     log(f"copying to {local}")
     host.get(remote, local)
+    local.chmod(0o600)  # a secret on the laptop too
     if not keep_on_server:
         host.run(f"rm -f {remote}", raise_on_failure=True)
     system.write_state(

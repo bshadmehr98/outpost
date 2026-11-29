@@ -88,7 +88,8 @@ def test_backup_folder_and_archive_are_private_to_the_ssh_user(workspace_dir, mo
     may read it, from its first byte, and kept on the server with --keep-on-server."""
     host = FakeHost("gitea-1", responses=[(r"gitea --version", "gitea version 28.2.0 built with go")])
     monkeypatch.setattr(outpost.system, "Host", lambda alias, config_file=None: host)
-    gitea.backup(AirGappedSystem.load(workspace_dir), keep_on_server=True, log=lambda *_: None)
+    local = gitea.backup(AirGappedSystem.load(workspace_dir), keep_on_server=True, log=lambda *_: None)
+    assert local.stat().st_mode & 0o777 == 0o600, "the laptop's copy is a secret too"
     archive_script = next(s for s in host.scripts if "tar -C /" in s)
     folder = "/var/tmp/outpost-backups"
     assert f'chown "${{SUDO_USER:-root}}" {folder} && chmod 700 {folder}' in archive_script
