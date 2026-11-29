@@ -49,8 +49,8 @@ processes in Outpost:
 | method | what goes over ssh |
 |---|---|
 | `run(script)` | `ssh <options> <alias> '<wrapped "bash -s">'`, with `set -euo pipefail` and the script on stdin |
-| `write(path, content)` | `ssh ... 'bash -c "mkdir -p; cat > path; chmod mode; stat"'`, with the content on stdin |
-| `put(local, remote)` | `scp` into `/tmp/outpost-<name>` (or `via=`), then a `run` that moves it into place as root |
+| `write(path, content)` | `ssh ... 'bash -c "mkdir -p; umask 077; cat > path; chmod mode; stat"'`, with the content on stdin |
+| `put(local, remote)` | a `run` that makes a private folder in `/tmp` (or `via=`) with `mktemp -d` for the ssh user, `scp` into it, then a `run` that makes the file `root:root` with its mode, moves it into place and removes the folder |
 | `get(remote, local)` | `scp <alias>:<remote> <local>` |
 
 `<options>` come from `ssh_options()`: `BatchMode=yes` (never ask for a password),

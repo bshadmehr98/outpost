@@ -36,6 +36,11 @@ SQLite must not be copied while it is written to, which is why Gitea is stopped 
 snapshotted. `state/backup.json` records the last one (file, size, sha256, when, Gitea version);
 the dashboard warns when there is none.
 
+The archive holds Gitea's secrets (`app.ini`, `gitea.key`) and its database, so only root and the
+ssh user can read it: on the server, `/var/tmp/outpost-backups` is mode 700 and owned by the ssh
+user, and the archive in it is 600 (also with `--keep-on-server`); on the laptop the copy is 600.
+A server backed up by an older Outpost had that folder 755; the next backup or restore closes it.
+
 Restore checks the archive before it touches Gitea: when `state/backup.json` names a file of the
 same name, the archive's sha256 must match the one recorded there, and after the copy `tar -tzf`
 must read it on the server. A changed, cut-short or corrupt archive is refused and Gitea keeps

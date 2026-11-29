@@ -22,11 +22,12 @@ from pathlib import Path
 
 from outpost.gitea.service import CONF_DIR, DATA_DIR, installed_version, token_works, wait_for_gitea
 from outpost.http import sha256_file
-from outpost.ssh import CommandFailed, SshError
+from outpost.ssh import ONLY_OWNER_FOR_NEW_FILES, SSH_USER, CommandFailed, SshError
 from outpost.system import AirGappedSystem
 from outpost.workspace import GITEA_TOKEN, STATE_BACKUP, STATE_GITEA
 
-REMOTE_DIR = "/var/tmp/outpost-backups"  # on disk, readable by the ssh user, cleaned after the copy
+REMOTE_DIR = "/var/tmp/outpost-backups"  # on disk, only the ssh user may enter, cleaned after the copy
+MAKE_PRIVATE_REMOTE_DIR = f"mkdir -p {REMOTE_DIR} && chown {SSH_USER} {REMOTE_DIR} && chmod 700 {REMOTE_DIR}"
 RESTORE_ARCHIVE = f"{REMOTE_DIR}/restore.tar.gz"
 ARCHIVE_TIMEOUT = 7200  # seconds for a tar of a big Gitea
 
@@ -36,7 +37,8 @@ def backup(system: AirGappedSystem, out_dir: Path | None = None, keep_on_server:
 
     Args:
         out_dir: where the archive goes (default: backups/ in the workspace).
-        keep_on_server: also leave the archive in /var/tmp/outpost-backups on the server.
+        keep_on_server: also leave the archive in /var/tmp/outpost-backups on the server, where only
+            root and the ssh user may read it.
 
     Returns:
         The archive on the laptop.
@@ -61,6 +63,7 @@ def backup(system: AirGappedSystem, out_dir: Path | None = None, keep_on_server:
     local = out_dir / name
     log(f"copying to {local}")
     host.get(remote, local)
+    local.chmod(0o600)  # a secret on the laptop too
     if not keep_on_server:
         host.run(f"rm -f {remote}", raise_on_failure=True)
     system.write_state(
@@ -148,13 +151,18 @@ def put_back_old_data_script(stamp: str) -> str:
 
 
 def _archive_on_server(host, remote: str) -> None:
-    """Stop Gitea, tar its data and config into remote, and start it again, even when the tar fails."""
+    """Stop Gitea, tar its data and config into remote, and start it again, even when the tar fails.
+
+    The archive holds every secret Gitea has, so it is 600 from its first byte, in a folder only the
+    ssh user can enter; it belongs to the ssh user, because scp (host.get) reads it as that user.
+    """
     host.run(
-        f"mkdir -p {REMOTE_DIR} && chmod 755 {REMOTE_DIR}\n"
+        f"{MAKE_PRIVATE_REMOTE_DIR}\n"
+        f"{ONLY_OWNER_FOR_NEW_FILES}\n"
         "trap 'systemctl start gitea' EXIT\n"
         "systemctl stop gitea\n"
         f"tar -C / -cf - {DATA_DIR[1:]} {CONF_DIR[1:]} | gzip -1 > {remote}\n"
-        f"chmod 644 {remote}\n",
+        f"chown {SSH_USER} {remote}\n",
         timeout=ARCHIVE_TIMEOUT,
         raise_on_failure=True,
     )
@@ -182,8 +190,8 @@ def _check_recorded_sha256(system: AirGappedSystem, archive: Path) -> None:
 
 def _copy_archive_up(host, archive: Path, log) -> None:
     log(f"[{host.alias}] copying {archive.name} ({archive.stat().st_size / 1e6:.0f} MB) to the server")
-    host.run(f"mkdir -p {REMOTE_DIR} && chmod 755 {REMOTE_DIR}", raise_on_failure=True)
-    host.put(archive, RESTORE_ARCHIVE, via="/var/tmp")
+    host.run(MAKE_PRIVATE_REMOTE_DIR, raise_on_failure=True)
+    host.put(archive, RESTORE_ARCHIVE, mode="0600", via="/var/tmp")
 
 
 def _check_server_can_read_archive(host, archive: Path) -> None:

@@ -37,6 +37,7 @@ class FakeHost(Host):
         self.scripts: list[str] = []
         self.files: dict[str, str] = {}
         self.puts: list[tuple[str, str]] = []
+        self.put_modes: dict[str, str] = {}  # remote -> the mode put was asked for
         self.gets: list[tuple[str, str]] = []
 
     def run(self, script: str, raise_on_failure: bool = False, timeout: int = 0) -> Result:
@@ -58,6 +59,7 @@ class FakeHost(Host):
 
     def put(self, local: Path, remote: str, mode: str = "0644", via: str = "/tmp") -> None:
         self.puts.append((str(local), remote))
+        self.put_modes[remote] = mode
 
     def get(self, remote: str, local: Path) -> Path:
         self.gets.append((remote, str(local)))
@@ -101,6 +103,7 @@ class FakeGitea:
         self.manifests: dict[tuple[str, str], tuple[bytes, str]] = {}
         self.uploads: dict[str, str] = {}
         self.requests: list[tuple[str, str]] = []
+        self.authorizations: list[tuple[str, str]] = []  # (path, the Authorization header sent)
         self.server: ThreadingHTTPServer | None = None
         self.url = ""
 
@@ -191,6 +194,7 @@ class _Handler(BaseHTTPRequestHandler):
         """The first route whose pattern matches the path answers. Routes in token_routes need the
         registry token, as Gitea's /v2/ API does; the rest are answered without it."""
         self.gitea.requests.append((method, self.path))
+        self.gitea.authorizations.append((self.path, self.headers.get("Authorization", "")))
         body = self._body() if method in ("POST", "PUT") else b""
         for routes in (open_routes, token_routes):
             if routes is token_routes and not self._authed():

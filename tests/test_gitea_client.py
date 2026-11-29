@@ -211,6 +211,21 @@ def test_upload_puts_every_image_under_the_organisation(client, fake_gitea, tmp_
     assert "    bitnami/redis:7  ->  gitea.internal/pkgs/bitnami/redis:7" in lines
 
 
+def test_api_calls_after_an_image_push_keep_basic_auth(client, fake_gitea, tmp_path):
+    """The registry token stays with the registry: the signing keys and organisations read after a push
+    (as push_config_image does) are asked for with the API token, not the registry's bearer token."""
+    from outpost import oci
+
+    layout = oci.build_layout({"/hello": (b"hi", 0o644)}, tmp_path / "layout", "hello:1", "amd64")
+    client.packages.push_image(layout, "pkgs", "hello", "1")
+    assert any(auth == "Bearer good-token" for _path, auth in fake_gitea.authorizations), "the push used a token"
+    fake_gitea.authorizations.clear()
+    client.packages.debian_key()
+    client.ensure_org("pkgs")
+    basic = "Basic " + base64.b64encode(b"outpost:t").decode()
+    assert [auth for _path, auth in fake_gitea.authorizations] == [basic, basic]
+
+
 def test_error_surfaces_server_text(fake_gitea, tmp_path):
     client = GiteaClient(Http(fake_gitea.url), "pkgs")
     with pytest.raises(ValueError, match="not a wheel"):

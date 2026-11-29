@@ -138,7 +138,7 @@ of an infrastructure it repeats what the infrastructure's setup does, which is i
 ## Consequences
 
 - G-19 now also says Gitea is never downgraded, and that a restore checks its archive first and
-  puts the old data back when it fails. A new guarantee, G-28: `pki rotate` reaches every server
+  puts the old data back when it fails. A new guarantee, G-30: `pki rotate` reaches every server
   that holds the CA (Gitea, the set-up nodes, the egress proxy host).
 - `gitea setup` on a server with a newer Gitea now exits 1 instead of replacing it.
 - `gitea restore` refuses an archive whose sha256 differs from the one `state/backup.json` records

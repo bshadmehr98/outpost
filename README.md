@@ -140,6 +140,8 @@ Setup ends with a verification table for every node:
     ok   egress seal survives reboot
     ok   routed traffic sealed too (containers, pods)
     ok   egress script is the current one
+    ok   egress seal starts before the network
+    ok   ipv6 sealed too
     ok   coredns at pinned version 1.15.0
     ok   pip.conf unchanged
     ok   docker running

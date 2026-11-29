@@ -140,11 +140,12 @@ found and when, rather than what someone believes now.
 
 ```python
     host.run(
-        f"mkdir -p {REMOTE_DIR} && chmod 755 {REMOTE_DIR}\n"
+        f"{MAKE_PRIVATE_REMOTE_DIR}\n"
+        f"{ONLY_OWNER_FOR_NEW_FILES}\n"
         "trap 'systemctl start gitea' EXIT\n"
         "systemctl stop gitea\n"
         f"tar -C / -cf - {DATA_DIR[1:]} {CONF_DIR[1:]} | gzip -1 > {remote}\n"
-        f"chmod 644 {remote}\n",
+        f"chown {SSH_USER} {remote}\n",
         timeout=ARCHIVE_TIMEOUT,
         raise_on_failure=True,
     )
@@ -152,9 +153,14 @@ found and when, rather than what someone believes now.
 
 `Host.run` puts `set -euo pipefail` on top, so a failing `tar` stops the script and the trap starts
 Gitea. `DATA_DIR[1:]` is `var/lib/gitea/data`, so the paths in the archive are relative and `tar -xzf
-... -C /` puts them back. `ARCHIVE_TIMEOUT` is 7200 seconds, for a big Gitea. The archive is made
-readable (`chmod 644`) because `scp` logs in as your ssh user, not root ([chapter 01](01-ssh.md)), and
-must be able to read it.
+... -C /` puts them back. `ARCHIVE_TIMEOUT` is 7200 seconds, for a big Gitea.
+
+The archive holds every secret Gitea has: `app.ini`'s keys, `gitea.key` and the database with every
+password hash. Only root and your ssh user may read it. `MAKE_PRIVATE_REMOTE_DIR` is
+`mkdir -p /var/tmp/outpost-backups && chown "${SUDO_USER:-root}" ... && chmod 700 ...`: a folder no
+other user can even list. `umask 077` (`ONLY_OWNER_FOR_NEW_FILES`) makes the archive 600 from its first
+byte. And the archive is given to your ssh user (`SSH_USER`, the user sudo was called by, or root),
+because `scp` logs in as that user, not root ([chapter 01](01-ssh.md)), and must be able to read it.
 
 `backup()` then waits for Gitea to answer, copies the archive to `backups/` on the laptop with
 `host.get`, removes it from the server unless `--keep-on-server`, and records `state/backup.json` with
@@ -165,7 +171,8 @@ the file, its size, its sha256, the time and the Gitea version. The sha256 is co
 
 ### Restore: the swap
 
-[`restore`](../../outpost/gitea/backup.py) checks the archive before it stops anything.
+`_copy_archive_up` makes the same private folder and `put`s the archive into it as
+`/var/tmp/outpost-backups/restore.tar.gz`, `root:root` mode 600. [`restore`](../../outpost/gitea/backup.py) checks the archive before it stops anything.
 `_check_recorded_sha256` compares its sha256 with the one `state/backup.json` records when that file
 has the same name, and `_check_server_can_read_archive` runs `tar -tzf` on the server after the copy.
 Either refuses, and Gitea keeps running. Then
@@ -403,6 +410,13 @@ database as SQL. Restoring that needs the `sqlite3` command-line tool on the ser
 host does not have. Stopping Gitea for the seconds a `tar` takes gives an archive that is restored with
 `tar` alone, and is consistent across the database, the repositories and the packages. The pause is
 announced and short; the simplicity is worth it. And an upgrade takes the backup by itself first.
+
+**A backup anyone on the server could read.** The first version made the backup folder 755 and the
+archive 644, so that scp could read it. Every user on the Gitea server could then copy Gitea's secret
+key, its TLS key and the database while the copy ran, and for good with `--keep-on-server`. The fix
+gives the folder and the archive to the ssh user alone
+([design/changes/0005](../../design/changes/0005-secrets-and-file-modes.md)). Lesson: "readable by
+the ssh user" and "readable by everyone" are different modes; pick the owner, not the bits for others.
 
 **A restore with no way back, a setup that downgraded, a rotation that missed a server.** Three bugs
 of the same family, fixed together
