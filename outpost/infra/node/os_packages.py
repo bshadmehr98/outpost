@@ -2,7 +2,8 @@
 
 Each family does the same three things: fetch Gitea's signing key, park the stock sources (moved
 aside, not deleted), and write a source for each distro or branch Gitea actually serves. A probe
-asks Gitea first, so a node never gets a source that would fail every `apt-get update`.
+asks Gitea first, with the GET the package manager will make, so a node never gets a source that
+would fail every `apt-get update`.
 """
 
 import shlex
@@ -34,7 +35,8 @@ def configure_apt_sources(host: Host, ctx: NodeContext, facts: dict) -> None:
     """Debian and Ubuntu: one line in outpost.list per suite Gitea serves.
 
     The probe is a GET: Gitea routes the Debian registry's dists/ files for GET only, so a HEAD (curl -I)
-    gets 405 and every suite looked missing (Gitea's Alpine and RPM registries do answer HEAD).
+    got 405 and every suite looked missing. The apk and rpm probes GET too: probe with the request the
+    client will make.
     """
     g = ctx.gitea
     distros = list(dict.fromkeys(ctx.distros + ([facts["codename"]] if facts.get("codename") else [])))
@@ -66,7 +68,7 @@ def configure_apk_sources(host: Host, ctx: NodeContext, facts: dict) -> None:
     own = apk_branch_of(facts)
     branches = list(dict.fromkeys(ctx.apk_branches + ([own] if own else [])))
     print_line_if_gitea_has_it = "\n".join(
-        f"if curl --cacert {PATH_CA} -fsI --max-time 10 {g.apk_repo}/{b}/main/{arch}/APKINDEX.tar.gz >/dev/null 2>&1; "
+        f"if curl --cacert {PATH_CA} -fsS -o /dev/null --max-time 10 {g.apk_repo}/{b}/main/{arch}/APKINDEX.tar.gz >/dev/null 2>&1; "
         f"then echo {shlex.quote(client_config.apk_repository_line(g, b))}; fi"
         for b in branches
     )
@@ -98,7 +100,7 @@ def configure_rpm_sources(host: Host, ctx: NodeContext, facts: dict) -> None:
     own = rpm_distro_of_host(facts)
     distros = list(dict.fromkeys(ctx.rpm_distros + ([own] if own else [])))
     print_section_if_gitea_has_it = "\n".join(
-        f"if curl --cacert {PATH_CA} -fsI --max-time 10 {g.rpm_repo}/{d}/repodata/repomd.xml >/dev/null 2>&1; "
+        f"if curl --cacert {PATH_CA} -fsS -o /dev/null --max-time 10 {g.rpm_repo}/{d}/repodata/repomd.xml >/dev/null 2>&1; "
         f"then printf '%s\\n' {shlex.quote(client_config.rpm_repo_section(g, d))}; fi"
         for d in distros
     )

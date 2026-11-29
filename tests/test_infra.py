@@ -172,6 +172,8 @@ def test_prepare_node_on_alpine_configures_apk_and_parks_the_stock_repositories(
         "alpine/v3.19/main/x86_64/APKINDEX.tar.gz" in step and "alpine/v3.20/main/x86_64/APKINDEX.tar.gz" in step
     )  # uploaded branch + the host's own
     assert "echo https://gitea.internal/api/packages/pkgs/alpine/v3.20/main" in step
+    probe = next(line for line in step.splitlines() if "APKINDEX.tar.gz" in line)
+    assert " -fsI " not in probe and "-fsS -o /dev/null" in probe  # GET, the request apk makes
     assert "sources.disabled" not in joined and "yum.repos.d" not in joined and "dists/bookworm/Release" not in joined
     assert (
         "update-ca-certificates" in joined
@@ -211,6 +213,8 @@ def test_prepare_node_on_rocky_configures_dnf_and_parks_the_stock_repo_files():
     assert (
         "rpm/fedora40/repodata/repomd.xml" in step and "rpm/rocky9/repodata/repomd.xml" in step
     )  # uploaded distro + the host's own
+    probe = next(line for line in step.splitlines() if "repomd.xml" in line)
+    assert " -fsI " not in probe and "-fsS -o /dev/null" in probe  # GET, the request dnf makes
     assert (
         "baseurl=https://gitea.internal/api/packages/pkgs/rpm/rocky9" in step
         and "> /etc/yum.repos.d/outpost.repo" in step
