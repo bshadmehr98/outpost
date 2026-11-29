@@ -80,7 +80,12 @@ def upload_box(
     """
     problems = boxmod.verify_manifest(box)
     if problems:
-        raise RuntimeError("The box does not match its manifest:\n  " + "\n  ".join(problems[:10]))
+        raise RuntimeError(
+            "The box does not match its manifest:\n  "
+            + "\n  ".join(problems[:10])
+            + "\nRun `outpost fetch` (or `outpost pack`) again to write a new manifest, or remove the files "
+            "that are not in it."
+        )
     tally = Tally()
     for kind, upload_kind in KIND_UPLOADERS.items():
         if (box / kind).exists():

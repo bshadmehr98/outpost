@@ -47,13 +47,10 @@ def write_manifest(box: Path) -> dict:
 
     A manifest.sig left from an earlier `outpost pack` signed the old manifest, so it is removed.
     """
-    items = []
-    for kind in KINDS:
-        root = box / kind
-        if not root.exists():
-            continue
-        for path in sorted(p for p in root.rglob("*") if p.is_file()):
-            items.append({"path": str(path.relative_to(box)), "size": path.stat().st_size, "sha256": sha256_file(path)})
+    items = [
+        {"path": str(path.relative_to(box)), "size": path.stat().st_size, "sha256": sha256_file(path)}
+        for path in _files_of_every_kind(box)
+    ]
     manifest = {
         "outpost": __version__,
         "created": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -67,17 +64,27 @@ def write_manifest(box: Path) -> dict:
 
 
 def verify_manifest(box: Path) -> list[str]:
-    """The problems with the box, one line each. Empty when every listed file is present and intact."""
+    """The problems with the box, one line each. Empty when the kinds' folders hold exactly the files
+    the manifest lists, each intact.
+
+    Upload sends every file in a kind's folder, so a file the manifest does not list (added after
+    fetch, or to an archive) is a problem too: the box must be exactly what was written and signed.
+    """
     manifest_file = box / MANIFEST
     if not manifest_file.exists():
         return ["manifest.json is missing (run `outpost fetch` or `outpost pack`)"]
     problems = []
+    listed = set()
     for item in json.loads(manifest_file.read_text())["items"]:
+        listed.add(item["path"])
         path = box / item["path"]
         if not path.exists():
             problems.append(f"missing: {item['path']}")
         elif sha256_file(path) != item["sha256"]:
             problems.append(f"corrupt: {item['path']}")
+    for path in _files_of_every_kind(box):
+        if str(path.relative_to(box)) not in listed:
+            problems.append(f"not in the manifest: {path.relative_to(box)}")
     return problems
 
 
@@ -151,6 +158,15 @@ def open_box(source: Path | list[Path]) -> tuple[Path, tempfile.TemporaryDirecto
     archives = [source] if isinstance(source, Path) else list(source)
     tmp = tempfile.TemporaryDirectory(prefix="outpost-box-")
     return unpack(archives, Path(tmp.name)), tmp
+
+
+def _files_of_every_kind(box: Path) -> list[Path]:
+    """Every file under the kinds' folders (dot files too), kind by kind, each kind sorted."""
+    files = []
+    for kind in KINDS:
+        if (box / kind).exists():
+            files += sorted(p for p in (box / kind).rglob("*") if p.is_file())
+    return files
 
 
 def distros_in(box: Path, kind: str = "apt") -> list[str]:
