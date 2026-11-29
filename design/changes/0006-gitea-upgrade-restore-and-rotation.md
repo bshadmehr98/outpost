@@ -169,14 +169,16 @@ of an infrastructure it repeats what the infrastructure's setup does, which is i
 
 ## Tests
 
-- `tests/test_gitea_setup.py::test_install_binary_refuses_to_downgrade_gitea`,
-  `test_install_binary_does_nothing_on_the_same_version`,
-  `test_version_numbers_compare_as_numbers`.
+- `tests/test_gitea_setup.py::test_setup_refuses_to_downgrade_a_newer_gitea`,
+  `test_setup_leaves_the_same_version_with_a_build_suffix`,
+  `test_gitea_versions_compare_as_numbers`.
 - `tests/test_day_two.py::test_restore_refuses_an_archive_tar_cannot_read`,
   `test_restore_refuses_an_archive_whose_sha256_differs_from_the_backup`,
-  `test_restore_puts_the_old_data_back_when_extracting_fails`,
+  `test_restore_says_the_old_data_is_back_when_extracting_fails`,
+  `test_restore_swap_puts_the_old_data_back_when_extracting_fails` (the swap script run by real
+  bash on folders under `tmp_path`, with a fake `systemctl`),
   `test_restore_puts_the_old_data_back_when_gitea_does_not_start`,
-  `test_restore_moves_current_data_aside_and_checks_the_token` (kept).
+  `test_restore_moves_current_data_aside_and_checks_the_token` (kept, now also checks the order).
 - `tests/test_day_two.py::test_rotate_sets_up_a_proxy_on_its_own_host_again`,
   `test_rotate_without_a_proxy_has_three_steps`.
 - Integration: `tests/integration/test_full_flow.py::test_2b_backup_and_restore` still covers the

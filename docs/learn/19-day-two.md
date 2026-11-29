@@ -73,6 +73,12 @@ A restore replaces live data. Do it so that it can be undone: stop the service, 
 data aside under a new name, extract the archive in its place, start. If the result is wrong, the old
 data is one `mv` away. Delete the old copy only when you are sure.
 
+Two more rules make a restore safe to run on a bad day. **Check before you stop**: a cut-short or
+corrupt archive should be found while the service still runs (compare its checksum with the one
+recorded at backup time, and read it through once). And **undo by yourself**: when a step after the
+data was moved aside fails, the script puts the old data back and starts the service, so a failed
+restore leaves the server as it was, not half way.
+
 Then check what *depends* on the data. Restored data comes with its own users, tokens and keys. A
 client that kept a token from after the backup now holds a token the restored server never issued.
 
@@ -85,8 +91,9 @@ upgrade, you change the pin, and everything follows.
 Upgrading a server application often means a **schema migration**: on its first start the new version
 rewrites the database into its new format. Migrations are usually one way. The old binary cannot read
 the new schema, so "downgrade the binary" is not a rollback. The rollback is the data from before the
-migration. Hence the rule: **take a backup immediately before every upgrade**, by the upgrade itself, so
-nobody can forget it.
+migration. Hence two rules: **take a backup immediately before every upgrade**, by the upgrade itself, so
+nobody can forget it; and **never downgrade by yourself**: when the server runs a newer version than the
+pin, stop and say so.
 
 ### Drift
 
@@ -158,25 +165,42 @@ the file, its size, its sha256, the time and the Gitea version. The sha256 is co
 
 ### Restore: the swap
 
-[`_swap_data`](../../outpost/gitea/backup.py) moves the data aside, by date, and extracts:
+[`restore`](../../outpost/gitea/backup.py) checks the archive before it stops anything.
+`_check_recorded_sha256` compares its sha256 with the one `state/backup.json` records when that file
+has the same name, and `_check_server_can_read_archive` runs `tar -tzf` on the server after the copy.
+Either refuses, and Gitea keeps running. Then
+[`swap_data_script`](../../outpost/gitea/backup.py) keeps the data and the config aside, by date, and
+extracts:
 
 ```python
-    host.run(
+    on_exit_remove_archive_and_put_back_on_failure = (
+        f"trap 'status=$?; rm -f {RESTORE_ARCHIVE}; if [ $status -ne 0 ]; then put_back_old_data; fi' EXIT\n"
+    )
+    swap = (
         "systemctl stop gitea\n"
+        f"cp -a {CONF_DIR} {CONF_DIR}.before-restore-{stamp}\n"
         f"if [ -d {DATA_DIR} ]; then mv {DATA_DIR} {DATA_DIR}.before-restore-{stamp}; fi\n"
         f"tar -xzf {RESTORE_ARCHIVE} -C /\n"
-        f"rm -f {RESTORE_ARCHIVE}\n"
-        f"chown -R git:git /var/lib/gitea && chown git:git {CONF_DIR}/app.ini && chmod 640 {CONF_DIR}/app.ini\n",
-        timeout=ARCHIVE_TIMEOUT,
-        raise_on_failure=True,
+        f"chown -R git:git /var/lib/gitea && chown git:git {CONF_DIR}/app.ini && chmod 640 {CONF_DIR}/app.ini\n"
     )
+    return put_back_old_data_script(stamp) + on_exit_remove_archive_and_put_back_on_failure + swap
 ```
+
+The trap is the backup's idea one step further. In an `EXIT` trap, `$?` is the status the script is
+leaving with, so `put_back_old_data` (a shell function defined at the top: stop Gitea, move both
+folders back, start Gitea) runs only when a step failed, such as a `tar` that ran out of disk. `/etc/gitea`
+is copied, not moved, because the archive writes over it and the old data needs its own `app.ini`
+secrets to run again. `test_restore_swap_puts_the_old_data_back_when_extracting_fails` in
+[`tests/test_day_two.py`](../../tests/test_day_two.py) runs the script with real bash on folders under
+`tmp_path`, with a `systemctl` that only writes down what it was asked.
 
 Then `_put_back_laptop_certificate` writes `pki/gitea.crt` and `secrets/gitea.key` over the archive's
 copy, because the certificate on the laptop is the one every node trusts and an old archive may hold an
-older one. Last, `_check_token` asks the restored Gitea whether `secrets/gitea-token` still works, and
-says so when it does not. `restore` never deletes the old data; its last line tells you to remove
-`data.before-restore-<stamp>` yourself when everything looks right.
+older one, and starts Gitea. When Gitea does not answer (an archive from a newer Gitea),
+`_start_on_restored_data` runs `put_back_old_data` once more and fails with a message that says the old
+data is back. Last, `_check_token` asks the restored Gitea whether `secrets/gitea-token` still works, and
+says so when it does not. `restore` never deletes the old data; its last line tells you to remove both
+`before-restore-<stamp>` folders yourself when everything looks right.
 
 ### The token outlives the server
 
@@ -218,15 +242,28 @@ They change with Outpost releases. The upgrade path is in the
 
 ```python
     installed = installed_version(host)
-    if installed == versions.GITEA:
+    if version_numbers(installed) == version_numbers(versions.GITEA):
         return
+    if version_numbers(installed) > version_numbers(versions.GITEA):
+        raise RuntimeError(
+            f"[{host.alias}] Gitea {installed} runs there, newer than the {versions.GITEA} this Outpost pins. "
+            "Gitea cannot go back to an older version on a migrated database, so it is left as it is. "
+            f"Pin {installed} as GITEA in outpost/versions.py (then fetch and upload), or, to go back on purpose, "
+            f"restore a backup made with {versions.GITEA} or remove {GITEA_BINARY} first."
+        )
     if installed:
         log(f"[{host.alias}] gitea {installed} is installed; backing it up before upgrading to {versions.GITEA}")
         backup(system, log=log)
 ```
 
-Note the test is `==`, not "older than": any installed version other than the pin is replaced, after a
-backup. Gitea migrates its database when the new binary starts. `test_gitea_setup_backs_up_before_upgrading`
+`version_numbers("28.2.0+dev")` is `(28, 2, 0)`: the leading dotted numbers, as a tuple of integers.
+Tuples compare item by item, so `(28, 10, 0) > (28, 9, 0)`, where the strings `"28.10.0" < "28.9.0"`.
+An older Gitea is replaced after a backup, and migrates its database when the new binary starts. A
+newer one is left alone: the code once tested `==`, and replaced a newer Gitea with the older pin,
+which does not start on the migrated database
+([design/changes/0006](../../design/changes/0006-gitea-upgrade-restore-and-rotation.md)).
+`test_setup_refuses_to_downgrade_a_newer_gitea` in
+[`tests/test_gitea_setup.py`](../../tests/test_gitea_setup.py) holds it. `test_gitea_setup_backs_up_before_upgrading`
 in [`tests/test_day_two.py`](../../tests/test_day_two.py) asserts the `tar` comes before the
 `systemctl stop` that precedes the new binary; `test_2a` and `test_2` in
 [`tests/integration/test_full_flow.py`](../../tests/integration/test_full_flow.py) install the previous
@@ -289,12 +326,14 @@ dnf (`E:`, `ERROR:`, `Error:`). The packages to keep current are a needs file; t
 
 ### CA rotation: `rotate_ca.py`
 
-[`rotate`](../../outpost/rotate_ca.py) has three steps. It moves the old CA and Gitea certificate and
-keys to `pki/archive/<stamp>` and `secrets/archive/<stamp>`, so nothing is lost, then simply runs
-`gitea.setup`, which finds no CA and makes a new one (`pki.ensure_ca`) and a new certificate. Then it
-pushes a new `config` image with the new CA, then runs `set_up_infra` for every infrastructure that was
-set up, which rewrites the CA on every node, and restarts the runner. Its last log line is the honest
-part:
+[`rotate`](../../outpost/rotate_ca.py) has three steps, four with an egress proxy. It moves the old CA
+and Gitea certificate and keys to `pki/archive/<stamp>` and `secrets/archive/<stamp>`, so nothing is
+lost, then simply runs `gitea.setup`, which finds no CA and makes a new one (`pki.ensure_ca`) and a new
+certificate. Then it pushes a new `config` image with the new CA. When `state/proxy.json` says
+`proxy setup` has run, it runs `set_up_egress_proxy` and `verify_egress_proxy` again: the proxy host
+holds the CA too, and a proxy on a server of its own is no node of any infrastructure, so no other step
+reaches it. Last it runs `set_up_infra` for every infrastructure that was set up, which rewrites the CA
+on every node, and restarts the runner. Its last log line is the honest part:
 
 ```python
     log(
@@ -302,7 +341,7 @@ part:
     )
 ```
 
-Between step 1 and step 3, nodes still trust only the old CA, so their pulls from Gitea fail until
+Between the first step and the last, nodes still trust only the old CA, so their pulls from Gitea fail until
 their infrastructure is set up again. Rotation is a maintenance window, not a background task.
 
 ### The report: `report/`
@@ -336,7 +375,9 @@ outpost gitea backup                          # watch the pause; the archive lan
 cat state/backup.json
 tar -tzf backups/gitea-gitea.lab-*.tar.gz | head
 outpost gitea restore backups/gitea-gitea.lab-<stamp>.tar.gz
-ssh -F lab/ssh_config lab-gitea 'ls -d /var/lib/gitea/data*'    # the old data, kept beside
+ssh -F lab/ssh_config lab-gitea 'ls -d /var/lib/gitea/data* /etc/gitea*'    # the old data and config, kept beside
+head -c 1000 backups/gitea-gitea.lab-<stamp>.tar.gz > backups/cut-short.tar.gz
+outpost gitea restore backups/cut-short.tar.gz  # refused by tar -tzf; Gitea keeps running
 ```
 
 Make a token that no longer belongs, and watch setup notice:
@@ -363,6 +404,16 @@ host does not have. Stopping Gitea for the seconds a `tar` takes gives an archiv
 `tar` alone, and is consistent across the database, the repositories and the packages. The pause is
 announced and short; the simplicity is worth it. And an upgrade takes the backup by itself first.
 
+**A restore with no way back, a setup that downgraded, a rotation that missed a server.** Three bugs
+of the same family, fixed together
+([design/changes/0006](../../design/changes/0006-gitea-upgrade-restore-and-rotation.md)). Restore had
+no trap, so a `tar` that failed left Gitea stopped with its data moved aside. `install_binary` tested
+`installed == versions.GITEA`, so a newer Gitea was replaced by the older pin, which does not start on
+the migrated database. And `pki rotate` set up Gitea and every infrastructure again, but not an egress
+proxy on its own host, which kept the old CA. Lessons: give every step that stops a service a way
+back, compare versions as numbers, and list every place a secret or a CA was written before you
+replace it.
+
 **Tokens outlive servers.** Recreating the lab, or reinstalling Gitea, left a stored token the new
 server did not know, and every API call failed with 401. Fix: check the token on use and replace it.
 Lesson: anything stored about a server should be verifiable against the server.
@@ -379,23 +430,25 @@ five-minute heartbeat. Files are the state, again.
 
 ## Exercises
 
-1. **Check the archive before restoring.** `state/backup.json` records the sha256 of the last backup,
-   but `restore` does not use it. Make `restore` refuse an archive whose sha256 does not match the one
-   recorded for the same file name. Test it in [`tests/test_day_two.py`](../../tests/test_day_two.py)
-   next to `test_restore_moves_current_data_aside_and_checks_the_token`.
-2. **A restore that fails half way.** Unlike the backup, `_swap_data` has no trap: if `tar -xzf` fails,
-   Gitea stays stopped with its data moved aside. Decide what a failed restore should leave behind
-   (the old data back in place, and Gitea started?), write it with a trap, and test the script with real
-   bash and a fake `tar`, as exercise 2 of chapter [18](18-testing-infrastructure-code.md) does.
+1. **Check every archive, not only the last.** `_check_recorded_sha256` can only check the archive
+   `state/backup.json` names, because the file keeps only the last backup. Sketch a `backups/SHA256SUMS`
+   that `backup` appends to and `restore` reads, so an older archive is checked too. What should
+   `restore` do with an archive that is in neither? Compare with the decision in
+   [design/changes/0006](../../design/changes/0006-gitea-upgrade-restore-and-rotation.md).
+2. **Break the put-back.** Run `test_restore_swap_puts_the_old_data_back_when_extracting_fails` in
+   [`tests/test_day_two.py`](../../tests/test_day_two.py), then remove `cp -a {CONF_DIR} ...` from
+   `swap_data_script` and run it again. Which assertion fails, and what would a real Gitea do on the
+   old data with the archive's `app.ini`? Then make the fake `chown` fail instead of `tar`: does the
+   trap still put everything back?
 3. **Ask the daemon.** Change `FACTS_SCRIPT` in [`hosts/inspect.py`](../../outpost/hosts/inspect.py)
    so `docker=` is the daemon's version (`docker info --format '{{.ServerVersion}}'`), falling back to
    the client's when the daemon is down. Update `test_inspect_parses_facts_services_and_workloads` in
    [`tests/test_day_two.py`](../../tests/test_day_two.py).
-4. **No accidental downgrade.** `install_binary` replaces any version that is not the pin, after a
-   backup, even one that is *newer*. Gitea will not start on a database migrated by a newer release.
-   Make setup stop with a clear error when the installed version is newer than `versions.GITEA`.
-   Compare versions as tuples of integers, not strings (`"28.10.0" < "28.9.0"` as strings). Add a test
-   to [`tests/test_day_two.py`](../../tests/test_day_two.py).
+4. **Versions with letters.** `version_numbers` in
+   [`gitea/setup/binary.py`](../../outpost/gitea/setup/binary.py) reads only the leading numbers, so
+   `28.2.0-rc1` equals `28.2.0` and setup leaves a release candidate in place. Is that right? Write the
+   test in [`tests/test_gitea_setup.py`](../../tests/test_gitea_setup.py) that says what you decide,
+   next to `test_gitea_versions_compare_as_numbers`, and change the function only if it fails.
 5. **Think.** `verdict()` ignores unreachable servers and drift: a system with one server down and one
    running an old Docker can still read "OK". Is that right for an auditor? Write down what you would
    change and why, before changing anything.

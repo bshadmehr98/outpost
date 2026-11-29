@@ -208,7 +208,7 @@ valid `servers.yml`) or only the workspace (needs a `servers.yml`, but works whi
 | `gitea setup` | system | installs or upgrades Gitea and seals its server (§4.3) | §4.3 | a step failed |
 | `gitea info` | system | prints `state/gitea.json` and the server's seal status | nothing | Gitea was never set up |
 | `gitea backup [--out DIR] [--keep-on-server]` | system | stops Gitea, archives `/var/lib/gitea/data` and `/etc/gitea`, starts it, copies the archive to the laptop | `backups/gitea-<name>-<stamp>.tar.gz`, `state/backup.json` | Gitea is not installed |
-| `gitea restore <archive>` | system | copies the archive up, moves the current data aside, extracts, puts the laptop's certificate back, starts Gitea, checks the token | `state/gitea.json` (`restored_from`, `restored_at`) | the archive is missing, or Gitea is not installed |
+| `gitea restore <archive>` | system | checks the archive (its sha256 against `state/backup.json` for the same file name, then `tar -tzf` on the server), copies it up, keeps the current data and `/etc/gitea` aside, extracts, puts the laptop's certificate back, starts Gitea, checks the token; puts the data and config from before back when a step after that fails | `state/gitea.json` (`restored_from`, `restored_at`) | the archive is missing, differs from the recorded sha256 or cannot be read; Gitea is not installed; or the extraction or the start failed (the old data is then back) |
 | `upload [source ...]` | system | checks the box, pushes every kind, builds and pushes the config image (§4.4) | `state/upload.json` | a source is missing, the signature or manifest does not match |
 | `infra setup <name>` | system | every node: prepare, runtime; the runner on the first node; then verify (§4.5) | `state/infra-<name>.json`, `state/verify-<name>.json`, `state/hosts/` | a step failed, or a verification failed |
 | `infra verify <name>` | system | runs the verifications on every node; changes nothing on them | `state/verify-<name>.json`, `state/hosts/` | a verification failed |
@@ -224,7 +224,7 @@ valid `servers.yml`) or only the workspace (needs a `servers.yml`, but works whi
 | `lab up [--small]` / `lab down` | workspace | starts (from scratch) or removes the lab containers; `up` writes `lab/` and `servers.yml` and forgets the old servers' state, token and password | `lab/`, `servers.yml` | Docker failed |
 | `hosts [--refresh]` | system | prints the cached facts, or asks every server again; names servers not at the pinned versions | `state/hosts/<alias>.json` (with `--refresh`, or when there is no cache) | |
 | `report [--out FILE]` | workspace | the proof report, one HTML page, from `state/` and `servers.yml` if it loads | `state/report.html` | never because of the verdict; it prints it |
-| `pki rotate` | system | moves the CA and Gitea's certificate to `pki/archive/<stamp>` and `secrets/archive/<stamp>`, runs `gitea setup`, pushes the config image, sets up every set-up infrastructure again | as those steps | Gitea was never set up, or an infrastructure did not verify |
+| `pki rotate` | system | moves the CA and Gitea's certificate to `pki/archive/<stamp>` and `secrets/archive/<stamp>`, runs `gitea setup`, pushes the config image, runs `proxy setup` and `proxy verify` again when `state/proxy.json` exists, sets up every set-up infrastructure again; `==> [n/4]` with the proxy, `[n/3]` without | as those steps | Gitea was never set up, or an infrastructure or the proxy did not verify |
 
 The help text (`outpost --help`) is the docstring of [../outpost/cli/__init__.py](../outpost/cli/__init__.py)
 and lists the flow in this order. The full reference is [docs/reference/cli.md](../docs/reference/cli.md).
@@ -238,8 +238,10 @@ and lists the flow in this order. The full reference is [docs/reference/cli.md](
    reports; refuse a server of another CPU type.
 2. **certificates**: make the CA (once) and Gitea's certificate for its name and IP; a certificate
    whose names differ from the wanted ones is made again.
-3. **binary**: the pinned Gitea from `box/files/gitea/<version>/gitea`. When an older version runs,
-   take a backup first (§4.2), then replace the binary. Install `git` if it is missing. Make the user
+3. **binary**: the pinned Gitea from `box/files/gitea/<version>/gitea`. Versions compare as numbers
+   (`28.2.0+dev` is `28.2.0`). When an older version runs, take a backup first (§4.2), then replace
+   the binary; when a newer one runs, stop with an error and change nothing (Gitea cannot run an
+   older binary on a migrated database). Install `git` if it is missing. Make the user
    `git` and its folders, write the certificate, keep the Gitea name in `/etc/hosts`.
 4. **configuration and service**: write `app.ini` once (its secrets are made on the server by
    `gitea generate secret`); write the unit on every run; restart; wait until
@@ -452,7 +454,7 @@ and [../outpost/egress.py](../outpost/egress.py).
 | `/usr/local/sbin/outpost-egress`, `outpost-egress.service`, `/var/log/outpost-egress.log` | the seal (§8) |
 | the `git` package | installed with apt or dnf when missing |
 | `/var/tmp/outpost-backups/` | backup and restore archives, removed after the copy (unless `--keep-on-server`) |
-| `/var/lib/gitea/data.before-restore-<stamp>` | the data a restore replaced |
+| `/var/lib/gitea/data.before-restore-<stamp>`, `/etc/gitea.before-restore-<stamp>` | the data and config a restore replaced (the config copied with `cp -a`, so its modes stay); put back by the restore itself when it fails |
 
 With the egress proxy on the Gitea server, also §7.3.
 
@@ -769,11 +771,20 @@ refused before anything is installed.
 Tests: `tests/test_day_two.py::test_arm64_changes_every_download_name`,
 `test_setup_refuses_a_node_of_the_wrong_architecture`, `test_servers_yml_arch_key`.
 
-**G-19. A Gitea upgrade takes a backup first; backups land in the workspace and are hashed.**
+**G-19. A Gitea upgrade takes a backup first and never downgrades; backups land in the workspace
+and are hashed; a restore checks the archive before it stops Gitea, and puts the old data back when
+it fails.**
 Tests: `tests/test_day_two.py::test_gitea_setup_backs_up_before_upgrading`,
 `test_backup_pauses_gitea_archives_and_copies_home`,
 `test_backup_hashes_the_archive_in_chunks_whatever_its_size`,
-`test_restore_moves_current_data_aside_and_checks_the_token`;
+`test_restore_moves_current_data_aside_and_checks_the_token`,
+`test_restore_refuses_an_archive_tar_cannot_read`,
+`test_restore_refuses_an_archive_whose_sha256_differs_from_the_backup`,
+`test_restore_puts_the_old_data_back_when_gitea_does_not_start`,
+`test_restore_says_the_old_data_is_back_when_extracting_fails`,
+`test_restore_swap_puts_the_old_data_back_when_extracting_fails`;
+`tests/test_gitea_setup.py::test_setup_refuses_to_downgrade_a_newer_gitea`,
+`test_setup_leaves_the_same_version_with_a_build_suffix`, `test_gitea_versions_compare_as_numbers`;
 `tests/test_cli_commands.py::test_gitea_backup_goes_to_the_workspace_backups_by_default`;
 `tests/integration/test_full_flow.py::test_2b_backup_and_restore`.
 
@@ -823,6 +834,11 @@ nothing of `infra`. No test checks the whole table yet.
 **G-27. Every relative link in the Markdown resolves, and every page of `docs/` is in the site's
 navigation.** Tests: `tests/test_docs.py::test_relative_links_resolve`,
 `test_every_docs_page_is_in_the_navigation`.
+
+**G-28. `pki rotate` reaches every server that holds the CA**: Gitea, the nodes of every set-up
+infrastructure, and the egress proxy host when `proxy setup` has run.
+Tests: `tests/test_day_two.py::test_rotate_sets_up_a_proxy_on_its_own_host_again`,
+`test_rotate_without_a_proxy_has_three_steps`.
 
 ## 10. Pinned versions and supported platforms
 

@@ -185,8 +185,10 @@ Gitea name and IP, and keeps an existing one only when it names exactly those.
 
 **[3/7] the binary.** `install_binary` asks `installed_version(host)`
 ([`gitea/service.py`](../../outpost/gitea/service.py): `gitea --version`). The same version: nothing to
-do. An older one: `backup(system)` from [`gitea/backup.py`](../../outpost/gitea/backup.py) first,
-because Gitea migrates its database on the next start. Then `systemctl stop gitea` and
+do. A newer one: a `RuntimeError` that says what to do, and nothing changes, because Gitea cannot run
+an older binary on a database the newer one migrated. An older one: `backup(system)` from
+[`gitea/backup.py`](../../outpost/gitea/backup.py) first, because Gitea migrates its database on the
+next start. `version_numbers` compares them as tuples of integers. Then `systemctl stop gitea` and
 `host.put(binary, "/usr/local/bin/gitea", mode="0755")`, which is an scp plus a move as root.
 `ensure_git` installs git with apt-get or dnf if it is missing.
 `make_git_user_and_folders` in [`setup/service_config.py`](../../outpost/gitea/setup/service_config.py)

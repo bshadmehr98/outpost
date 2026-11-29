@@ -36,11 +36,17 @@ SQLite must not be copied while it is written to, which is why Gitea is stopped 
 snapshotted. `state/backup.json` records the last one (file, size, sha256, when, Gitea version);
 the dashboard warns when there is none.
 
-Restore copies the archive up, stops Gitea, moves the current data to
-`data.before-restore-<date>`, extracts, re-installs the certificate from `pki/` (the one every
-node trusts), starts Gitea and checks that `secrets/gitea-token` still works. Nothing is
-deleted; remove the `before-restore` folder yourself when you are happy. Restoring onto a
-fresh server means `outpost gitea setup` first (binary, user, service), then `restore`.
+Restore checks the archive before it touches Gitea: when `state/backup.json` names a file of the
+same name, the archive's sha256 must match the one recorded there, and after the copy `tar -tzf`
+must read it on the server. A changed, cut-short or corrupt archive is refused and Gitea keeps
+running. Then restore stops Gitea, keeps the current data as `data.before-restore-<date>` and
+`/etc/gitea` as `/etc/gitea.before-restore-<date>`, extracts, re-installs the certificate from
+`pki/` (the one every node trusts), starts Gitea and checks that `secrets/gitea-token` still
+works. If the extraction fails (a full disk) or Gitea does not start on the restored data (an
+archive from a newer Gitea), the data and config from before are put back, Gitea starts on them
+and the command exits 1. Nothing is deleted; remove the two `before-restore` folders yourself when
+you are happy. Restoring onto a fresh server means `outpost gitea setup` first (binary, user,
+service), then `restore`.
 
 `backups/` is in the template `.gitignore`: the archives are large and contain your
 repositories. Copy them somewhere that is not the laptop.
@@ -57,7 +63,12 @@ outpost gitea setup           # backs Gitea up to backups/, then replaces the bi
 outpost infra setup <name>    # replaces Docker, Compose, buildx, CoreDNS, k3s, the runner where they differ; restarts them
 ```
 
-Every step only acts where the installed version differs from the pin. The Gitea upgrade is
+Every step only acts where the installed version differs from the pin. Gitea is never
+downgraded: when the server runs a newer Gitea than the pin (installed by hand, or by a newer
+Outpost), `gitea setup` stops with exit 1 and changes nothing, because Gitea cannot run an older
+binary on a database a newer one has migrated. Pin that version in `outpost/versions.py`, or, to
+go back on purpose, restore a backup made with the pinned version or remove `/usr/local/bin/gitea`
+first. The Gitea upgrade is
 tested in the integration suite: the previous release is installed first, a repository is
 created, then the pinned release goes on top and the repository must still be there.
 
@@ -104,9 +115,12 @@ outpost pki rotate
 
 moves the old CA and Gitea certificate to `pki/archive/<date>` and `secrets/archive/<date>`,
 then runs `gitea setup` (new CA, new certificate, Gitea restarted), pushes a new `config`
-image, and runs `infra setup` for every infrastructure that was set up, which rewrites the CA
+image, runs `proxy setup` and `proxy verify` again when the egress proxy was set up (its host
+keeps the CA in `/etc/outpost/ca.crt`, and in the system trust store when it is not the Gitea
+server), and runs `infra setup` for every infrastructure that was set up, which rewrites the CA
 on every node, in the system trust store, pip, npm, apt, Docker and k3s, and restarts the
-runner. Applications keep running. Images that copied the old CA into themselves (every image
+runner. The steps are logged `[1/4]` to `[4/4]` with a proxy, `[1/3]` to `[3/3]` without.
+Applications keep running. Images that copied the old CA into themselves (every image
 built with `COPY --from=config`) still run, but the tools inside them no longer trust Gitea's
 new certificate, so rebuild them.
 
