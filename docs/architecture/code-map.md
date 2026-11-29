@@ -35,7 +35,7 @@ and lists in `__all__` the only names code outside the package may use. Read tha
 | `ssh/commands.py` | the shell commands `Host` sends (facts, addresses, writing a file only when it differs), and `all_of` / `first_of` |
 | `ssh/errors.py` | `Result`, and `SshError`, `Unreachable`, `CommandFailed` |
 | `ssh/permissions.py` | a file's owner and permissions in words, for the logs |
-| [`versions.py`](../../outpost/versions.py) | the pinned versions (Gitea, Docker, Compose, buildx, CoreDNS, k3s, runner), their download URLs, the CPU type names |
+| [`versions.py`](../../outpost/versions.py) | the pinned versions (Gitea, Docker, Compose, buildx, CoreDNS, k3s, runner), their download URLs and sha256 pins (`PINNED_SHA256`), the CPU type names |
 | [`http.py`](../../outpost/http.py) | `Http`, a small client over urllib: private CA, `Host` header, auth, streamed bodies, retries for reads |
 | [`workspace.py`](../../outpost/workspace.py) | `Workspace`: the folder's layout, state files, secrets (mode 600), the names of every file in it |
 | [`config/`](../../outpost/config/__init__.py) | `servers.yml` and `mirrors.yml`, read and checked |
@@ -122,7 +122,7 @@ and lists in `__all__` the only names code outside the package may use. Read tha
 |---|---|
 | [`cli/`](../../outpost/cli/__init__.py) | the command line; `__init__.py` holds the `--help` text and `main` |
 | `cli/main.py` | `COMMANDS`, `build_parser()`, `main()`: the parser, and errors turned into exit codes |
-| `cli/output.py` | `say()` for a line of output, `say_error()` for `error: ...` on stderr; commands print through them |
+| `cli/output.py` | `say()` for a line of output, `say_error()` for `error: ...` on stderr; commands print through them; `show_debug_logs()` for `--debug` |
 | `cli/<command>.py` | one file per command, each with `add_parser` and `run`: `init`, `needs`, `fetch`, `pack`, `gitea`, `upload`, `infra`, `check`, `demo`, `egress`, `proxy`, `ui`, `lab`, `hosts`, `report`, `pki` |
 | [`report/`](../../outpost/report/__init__.py) | the proof report: `data.py` (from `state/`), `verdict.py`, `html.py` (one function per section), `style.py`, `write.py` |
 | [`ui/`](../../outpost/ui/__init__.py) | the dashboard; it only edits files and runs CLI commands |

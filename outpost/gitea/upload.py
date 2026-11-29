@@ -4,6 +4,9 @@ and the container registry.
 
     upload(system, sources=[], log=print)      # the workspace's box/, or folders and tar.xz files
 
+A box from elsewhere (another folder, or tar.xz files) must carry a valid signature, checked against
+pki/box.pub, unless allow_unsigned=True; the workspace's own box/ never left this laptop and needs none.
+
 Everything lands in the one organisation, images included: `python:3.12-slim` becomes
 `<gitea>/pkgs/library/python:3.12-slim` (the original path below the organisation) and Dockerfiles
 reference that name explicitly. Files Gitea already has are skipped (it answers 409), so uploading
@@ -34,19 +37,22 @@ from outpost.system import AirGappedSystem
 from outpost.workspace import STATE_UPLOAD
 
 
-def upload(system: AirGappedSystem, sources: list[Path], log=print) -> dict:
+def upload(system: AirGappedSystem, sources: list[Path], log=print, allow_unsigned: bool = False) -> dict:
     """Push a box into Gitea and record what is there now in state/upload.json.
 
     Args:
         sources: a box folder, or the tar.xz files `outpost pack` made; empty means the workspace's box/.
+        allow_unsigned: upload a box from elsewhere that is unsigned or cannot be checked, with a warning.
 
     Returns:
         The upload's numbers per kind, and what the config image was built for.
 
     Raises:
-        RuntimeError: a source is missing, or the box's signature or manifest does not match.
+        RuntimeError: a source is missing; the box's signature does not match, or (from elsewhere,
+            without allow_unsigned) is missing or cannot be checked; or the manifest does not match.
     """
     sources = sources or [system.workspace.box_dir]
+    own_box = len(sources) == 1 and sources[0].resolve() == system.workspace.box_dir.resolve()
     for source in sources:
         if not source.exists():
             raise RuntimeError(
@@ -54,7 +60,7 @@ def upload(system: AirGappedSystem, sources: list[Path], log=print) -> dict:
             )
     box, unpacked = boxmod.open_box(sources[0] if len(sources) == 1 and sources[0].is_dir() else sources)
     try:
-        _check_signature(box, system.workspace.box_public_key, log)
+        _check_signature(box, system.workspace.box_public_key, own_box, allow_unsigned, log)
         endpoint = gitea_endpoint(system)
         proxy = proxy_endpoint_or_none(system, endpoint, log)
         with gitea.connect(system) as client:
@@ -98,7 +104,12 @@ def upload_box(
     """
     problems = boxmod.verify_manifest(box)
     if problems:
-        raise RuntimeError("The box does not match its manifest:\n  " + "\n  ".join(problems[:10]))
+        raise RuntimeError(
+            "The box does not match its manifest:\n  "
+            + "\n  ".join(problems[:10])
+            + "\nRun `outpost fetch` (or `outpost pack`) again to write a new manifest, or remove the files "
+            "that are not in it."
+        )
     tally = Tally()
     for kind, upload_kind in KIND_UPLOADERS.items():
         if (box / kind).exists():
@@ -294,21 +305,35 @@ def _files_per_subfolder(folder: Path, pattern: str):
 # -- before and after -------------------------------------------------------------------------
 
 
-def _check_signature(box: Path, box_public_key: Path, log) -> None:
-    """Check manifest.sig against pki/box.pub; say so when there is nothing to check it with.
+def _check_signature(box: Path, box_public_key: Path, own_box: bool, allow_unsigned: bool, log) -> None:
+    """Check manifest.sig against pki/box.pub. The workspace's own box/ may be unsigned; a box from
+    elsewhere must be signed and checked, unless allow_unsigned.
 
     Raises:
-        RuntimeError: the signature does not match.
+        RuntimeError: the signature does not match; or the box is from elsewhere and is unsigned or
+            cannot be checked, without allow_unsigned.
     """
     found = boxmod.check_signature(box, box_public_key)
-    if found == boxmod.UNSIGNED:
-        log("warning: the box is not signed (no manifest.sig), so its signature is not checked")
-    elif found == boxmod.NO_PUBLIC_KEY:
-        log("warning: cannot check the box's signature: pki/box.pub is missing")
-    elif found == boxmod.SIGNATURE_INVALID:
-        raise RuntimeError("manifest.sig does not match pki/box.pub. The box was altered or signed with another key.")
-    else:
+    if found == boxmod.SIGNATURE_VALID:
         log("Signature OK")
+        return
+    if found == boxmod.SIGNATURE_INVALID:
+        raise RuntimeError("manifest.sig does not match pki/box.pub. The box was altered or signed with another key.")
+    if found == boxmod.UNSIGNED:
+        problem = "the box is not signed (no manifest.sig)"
+        fix = "Sign it with `outpost pack` on the machine that fetched it"
+    else:
+        problem = "cannot check the box's signature: pki/box.pub is missing"
+        fix = "Copy pki/box.pub from the workspace that ran `outpost pack`"
+    if own_box:
+        log(f"box/ is this workspace's own and not signed, which is fine: it never left this machine ({problem})")
+    elif allow_unsigned:
+        log(f"warning: {problem}; uploading it anyway (--allow-unsigned)")
+    else:
+        raise RuntimeError(
+            f"{problem}, and it is not this workspace's box/, so it may have been changed on the way. "
+            f"{fix}, or pass --allow-unsigned if you trust where it came from."
+        )
 
 
 def _record_upload(system: AirGappedSystem, stats: dict, sources: list[Path]) -> None:

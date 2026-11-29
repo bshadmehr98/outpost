@@ -2,6 +2,8 @@
 
 Every command reads and writes the workspace it is run in. `--dir <folder>` selects
 another one. `outpost <command> --help` prints the options; `outpost --version` prints the version.
+`outpost --debug <command>` also prints every ssh, scp, HTTP and openssl call on stderr (see
+[Debug logs](#debug-logs)).
 
 | command | what it does | needs |
 |---|---|---|
@@ -13,7 +15,7 @@ another one. `outpost <command> --help` prints the options; `outpost --version` 
 | `outpost gitea info` | print `state/gitea.json` (name, address, organisation, user, version) and the seal status | ssh |
 | `outpost gitea backup [--out folder] [--keep-on-server]` | pause Gitea, archive its data and config, copy the archive to `backups/` in the workspace (or `--out`), record its sha256 in `state/backup.json`; `--keep-on-server` also leaves it in `/var/tmp/outpost-backups` | ssh |
 | `outpost gitea restore <archive>` | put a backup back on the Gitea server, keeping the current data and config aside; checks the archive first and puts the old data back if a step fails | ssh |
-| `outpost upload [source ...]` | push a box folder or `tar.xz` files (default: `box/`) into Gitea; build the config image | ssh |
+| `outpost upload [source ...] [--allow-unsigned]` | push a box folder or `tar.xz` files (default: `box/`) into Gitea; build the config image. Every file must be in the manifest, with its sha256. A box other than the workspace's own `box/` must be signed and checked against `pki/box.pub`; `--allow-unsigned` uploads one that is not, or cannot be checked, with a warning | ssh |
 | `outpost infra setup <name>` | prepare, seal, install the runtime and the runner on the nodes; verify | ssh |
 | `outpost infra verify <name>` | run the verifications only (they change nothing), print the table, write `state/verify-<name>.json` | ssh |
 | `outpost infra upgrade <name>` | `apt-get upgrade`, `apk upgrade` or `dnf upgrade` on every node (by its family), answered by Gitea; see [maintenance](maintenance.md) | ssh |
@@ -42,8 +44,29 @@ same commands and appends `[outpost exit N after Ss]` to each log.
 | variable | effect |
 |---|---|
 | `OUTPOST_SSH_CONFIG` | ssh config file to use instead of `~/.ssh/config`. See the rules below |
+| `OUTPOST_DEBUG=1` | the same as `--debug`; a dashboard started with it passes it to the commands it runs |
 | `OUTPOST_INTEGRATION=1` | lets the integration tests run |
 | `OUTPOST_BOX`, `OUTPOST_RIG_DIR`, `OUTPOST_KEEP_RIG`, `OUTPOST_PREVIOUS_GITEA` | integration test knobs; see [testing](../development/testing.md) |
+
+## Debug logs
+
+```
+outpost --debug hosts --refresh
+OUTPOST_DEBUG=1 outpost infra verify dev
+```
+
+Each line is the time, the module and what happened, with its exit code or status and how long it
+took:
+
+```
+14:02:11 outpost.ssh.host [dev-1] uptime: command exit 0 (0.4s)
+14:02:12 outpost.http GET https://127.0.0.1:41234/api/v1/version: HTTP 200, 32 bytes (0.1s)
+```
+
+The lines hold no token or password: HTTP lines drop the query and never show headers, and a script
+is named by its first line, which never carries a secret. A command that does not finish in time
+(an ssh script past its timeout, or a hung scp) ends as `error: [dev-1] ... did not finish within
+600s`, exit 1.
 
 ## Which ssh config file
 

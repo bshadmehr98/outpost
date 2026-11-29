@@ -379,6 +379,29 @@ def test_swarm_verifies_the_plugins_it_installs_like_compose():
         assert plugins.items() <= dict(runtime.verifications(CTX)).items(), runtime.__name__
 
 
+def test_no_script_that_carries_a_secret_shows_it_in_its_label():
+    """Host.run names a script by its first line in the debug log and in an Unreachable error."""
+    from outpost.infra.runner import register_script
+    from outpost.ssh.host import _first_line
+
+    manager = FakeHost(
+        "p1",
+        facts={"ip": "10.0.0.21"},
+        responses=[(r"api/v1/version", "ok"), (r"LocalNodeState", "inactive"), (r"join-token", "SWMTKN-1-secret")],
+    )
+    worker = FakeHost("p2", facts={"ip": "10.0.0.22"}, responses=[(r"api/v1/version", "ok")])
+    swarm.setup(CTX, [manager, worker])
+    server = FakeHost(
+        "k1", facts={"ip": "10.0.0.31"}, responses=[(r"api/v1/version", "ok"), (r"node-token", "K10secret")]
+    )
+    agent = FakeHost("k2", facts={"ip": "10.0.0.32"}, responses=[(r"api/v1/version", "ok")])
+    k3s.setup(CTX, [server, agent])
+    scripts = [*worker.scripts, *agent.scripts, register_script("https://gitea.internal", "runner-secret", "n", ["l"])]
+    carrying = [script for script in scripts if "secret" in script]
+    assert len(carrying) == 3  # the swarm join, the k3s agent install, the runner registration
+    assert not [script for script in carrying if "secret" in _first_line(script)]
+
+
 def test_k3s_server_and_agent():
     server = FakeHost(
         "k1",

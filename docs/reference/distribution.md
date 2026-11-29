@@ -26,8 +26,15 @@ github: https://gh.mirror.example             # rewrites github.com release link
 | `github` | `https://github.com` | `files:` links to github.com, CoreDNS, Docker Compose, buildx, k3s |
 | `gitea_dl` | `https://dl.gitea.com/gitea` | the Gitea binary |
 | `docker_static` | `https://download.docker.com/linux/static/stable` | the Docker binaries |
-| `k3s_install` | `https://get.k3s.io` | the k3s install script |
+| `k3s_install` | empty: `<github>/k3s-io/k3s/raw/<k3s tag>/install.sh` | the k3s install script; set it only when your GitHub mirror does not serve `/raw/` paths |
 | `gitea_runner_dl` | `https://gitea.com/gitea/runner/releases/download` | the Actions runner |
+
+Every pinned download (Gitea, CoreDNS, the runner, Compose, buildx, k3s and its images and installer)
+must match the sha256 in `outpost/versions.py`, whichever mirror serves it; `fetch` refuses one that
+does not. Only the Docker static tgz is unpinned: Docker publishes no checksum for 29.9.2.
+
+**From an older `mirrors.yml`:** `k3s_install: https://get.k3s.io` serves the newest installer, not
+the one of the pinned k3s, so its fetch now fails with a sha256 mismatch. Remove the line.
 
 ## Boxes as GitHub releases
 
@@ -48,11 +55,17 @@ Download them anywhere and upload:
 outpost upload dist/*.tar.xz
 ```
 
-`upload` verifies `manifest.sig` against `pki/box.pub` when both exist, and stops when they do not
-match; an unsigned box, or no `pki/box.pub`, is only a warning. `pack` makes the key pair the first
-time. Keep `secrets/box.key` in the workflow's secrets (`BOX_SIGNING_KEY`), never in the repository.
+`upload` verifies `manifest.sig` against `pki/box.pub`, and stops when they do not match. A box
+from elsewhere (these `tar.xz` files, or any folder but the workspace's own `box/`) must be signed:
+an unsigned one, or one with no `pki/box.pub` to check it with, is refused, unless you pass
+`--allow-unsigned`, which uploads it with a `warning:` line. The workspace's own `box/` never left the
+laptop and may be unsigned. `pack` makes the key pair the first time; copy `pki/box.pub` to every
+workspace that uploads the boxes. Keep `secrets/box.key` in the workflow's secrets
+(`BOX_SIGNING_KEY`), never in the repository.
 
 ## Moving a box by hand
 
 The box is a folder. `scp -r box/ laptop2:` or a USB stick both work; `outpost upload` reads
-whatever folder you point it at and checks every file against `manifest.json` first.
+whatever folder you point it at and checks every file against `manifest.json` first: each listed
+file must be there with its sha256, and a file the manifest does not list stops the upload too.
+Pack it first (`outpost pack`) so it is signed, or pass `--allow-unsigned`.

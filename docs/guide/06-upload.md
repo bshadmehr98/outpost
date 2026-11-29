@@ -54,7 +54,10 @@ on a sealed node, which is the honest answer. The upload log prints every mappin
     alpine:3.20       ->  gitea.lab/pkgs/library/alpine:3.20
 ```
 
-Before sending anything, upload verifies every file against `manifest.json`. Gitea answers
+Before sending anything, upload verifies every file against `manifest.json`: each listed file is
+there with its SHA-256, and no file is there that the manifest does not list. `dist/*.tar.xz`, or
+any folder other than the workspace's own `box/`, must also be signed (`outpost pack`) and match
+`pki/box.pub`; pass `--allow-unsigned` to upload one that is not. Gitea answers
 409 for a file it already has, so re-uploading a box costs one request per file and no
 transfer. Images are pushed blob by blob the way `docker push` does it: HEAD each blob, upload
 only the missing ones, then PUT the manifest.

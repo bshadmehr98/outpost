@@ -10,10 +10,10 @@ description: Find the cause of an Outpost bug, a failing test or a broken setup 
    (`outpost lab up`, then the step), or a short script.
 2. **Read the evidence before guessing:**
    - the full error. Outpost's errors name the server: `[lab-node-1] ...`. `Unreachable` means ssh never
-     ran the command; `CommandFailed` carries the command's own output;
-   - `outpost --dir <ws> <command>` with logging at DEBUG (`python -c 'import logging;
-     logging.basicConfig(level=logging.DEBUG); from outpost.cli import main; main([...])'`): every ssh,
-     scp, HTTP and openssl call with its exit code and duration;
+     ran the command, or it did not finish in time ("did not finish within 600s"); `CommandFailed`
+     carries the command's own output;
+   - `outpost --debug --dir <ws> <command>` (or `OUTPOST_DEBUG=1`, also for a dashboard run): every
+     ssh, scp, HTTP and openssl call on stderr, with its exit code and duration;
    - the workspace: `state/*.json`, `state/hosts/<alias>.json`, `state/runs/*.log` (dashboard runs);
    - on the server: `journalctl -u <unit>`, `/var/log/outpost-egress.log`, `iptables -S OUTPOST`,
      `iptables -t security -S OUTPOST`, `outpost-egress status`, the client files in `/etc/outpost/`;

@@ -25,7 +25,7 @@ class Mirrors:
     github: str = "https://github.com"
     gitea_dl: str = "https://dl.gitea.com/gitea"
     docker_static: str = "https://download.docker.com/linux/static/stable"
-    k3s_install: str = "https://get.k3s.io"
+    k3s_install: str = ""  # empty: the installer of the pinned k3s tag, through `github` (versions.py)
     gitea_runner_dl: str = "https://gitea.com/gitea/runner/releases/download"
 
 

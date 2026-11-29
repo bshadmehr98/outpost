@@ -1,3 +1,5 @@
+import re
+
 import pytest
 
 from outpost import versions
@@ -100,6 +102,41 @@ def test_pinned_files():
     assert [f["name"] for f in versions.pinned_files(Mirrors(), set(), "amd64")] == ["gitea"]
     needs = add_pinned_files(load_needs(__import__("pathlib").Path("/nonexistent")), files)
     assert [f.name for f in needs.files] == names
+
+
+@pytest.mark.parametrize("arch", ["amd64", "arm64"])
+def test_every_pinned_download_has_a_sha256_but_the_named_ones(arch):
+    """A version bump in versions.py must bring the new files' checksums."""
+    for pinned in versions.pinned_files(Mirrors(), {"compose", "swarm", "k3s"}, arch):
+        if pinned["name"] in versions.UNPINNED:
+            assert pinned["sha256"] is None
+        else:
+            assert re.fullmatch(r"[0-9a-f]{64}", pinned["sha256"] or ""), pinned["name"]
+
+
+def test_the_k3s_installer_is_the_one_of_the_pinned_tag():
+    def installer(mirrors):
+        return next(f for f in versions.pinned_files(mirrors, {"k3s"}, "amd64") if f["name"] == "k3s-install")
+
+    assert installer(Mirrors())["url"] == "https://github.com/k3s-io/k3s/raw/v1.37.1%2Bk3s1/install.sh"
+    assert installer(Mirrors(github="https://gh.mirror.example"))["url"].startswith("https://gh.mirror.example/k3s-io/")
+    own = installer(Mirrors(k3s_install="https://files.example/k3s/install.sh"))
+    assert own["url"] == "https://files.example/k3s/install.sh" and own["sha256"] == installer(Mirrors())["sha256"]
+
+
+def test_files_entries_take_an_optional_sha256(tmp_path):
+    needs_dir = tmp_path / "needs"
+    needs_dir.mkdir()
+    pin = "a" * 64
+    (needs_dir / "a.yml").write_text(
+        "files:\n"
+        f"  - {{url: https://example.com/tool.tgz, name: tool, version: '1.0', sha256: {pin.upper()}}}\n"
+        "  - {url: https://example.com/other, name: other}\n"
+    )
+    assert [f.sha256 for f in load_needs(needs_dir).files] == [pin, None]
+    (needs_dir / "a.yml").write_text("files:\n  - {url: https://example.com/tool.tgz, name: tool, sha256: abc}\n")
+    with pytest.raises(ConfigError, match="sha256"):
+        load_needs(needs_dir)
 
 
 def test_an_unquoted_python_version_keeps_working_when_yaml_reads_it_right(tmp_path):

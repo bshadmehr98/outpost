@@ -1,7 +1,9 @@
+import hashlib
 import io
 import json
 import tarfile
 import threading
+import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -262,3 +264,27 @@ def test_one_file_or_image_that_fails_does_not_stop_the_others(tmp_path, fake_gi
     good = FileNeed("tool", "1.0", f"{fake_gitea.url}/api/v1/version", "tool")
     result = files.fetch([broken, good], tmp_path / "box", Mirrors(), log=lambda *_: None)
     assert result["downloaded"] == 1 and result["failed"][0].startswith("broken 1.0: ")
+
+
+def test_pinned_files_are_checked_against_their_sha256(tmp_path, fake_gitea):
+    url = f"{fake_gitea.url}/api/v1/version"
+    body = urllib.request.urlopen(url).read()
+    right = FileNeed("tool", "1.0", url, "tool", sha256=hashlib.sha256(body).hexdigest())
+    wrong = FileNeed("bad", "1.0", url, "bad", sha256="0" * 64)
+    result = files.fetch([right, wrong], tmp_path, Mirrors(), log=lambda *_: None)
+    assert result["downloaded"] == 1 and result["failed"][0].startswith("bad 1.0: ") and "sha256" in result["failed"][0]
+    assert (tmp_path / "files" / "tool" / "1.0" / "tool").read_bytes() == body
+    assert not (tmp_path / "files" / "bad" / "1.0" / "bad").exists()
+
+
+def test_a_file_in_the_box_that_does_not_match_its_pin_is_fetched_again(tmp_path, fake_gitea):
+    url = f"{fake_gitea.url}/api/v1/version"
+    body = urllib.request.urlopen(url).read()
+    stored = tmp_path / "files" / "tool" / "1.0" / "tool"
+    stored.parent.mkdir(parents=True)
+    stored.write_bytes(b"fetched before the pin, from somewhere else")
+    need = FileNeed("tool", "1.0", url, "tool", sha256=hashlib.sha256(body).hexdigest())
+    lines = []
+    assert files.fetch([need], tmp_path, Mirrors(), log=lines.append)["downloaded"] == 1
+    assert stored.read_bytes() == body and any("does not match its sha256" in line for line in lines)
+    assert files.fetch([need], tmp_path, Mirrors(), log=lambda *_: None)["skipped"] == 1

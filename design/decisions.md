@@ -336,6 +336,12 @@ service", was missed. Now `Host.write` says whether a file changed and the runti
 exactly that ([0007](changes/0007-node-config-stays-current.md)). Lesson: for a service that reads
 its config at start, idempotence means "restart when the config changed, and only then".
 
+**A signed box that held more than it signed.** `upload` checked every file its manifest listed,
+and its uploaders sent every file in each kind's folder. A wheel added to `box/pypi/`, or to a
+`box-pypi-*.tar.xz`, passed with "Signature OK" and went into Gitea. Now an unlisted file stops the
+upload ([0009](changes/0009-cli-errors-and-supply-chain.md)). Lesson: a check must cover what the
+next step uses, not only what the check knows about.
+
 ## Implementation decisions
 
 From now on, a small choice made while building, where the design leaves a question open, gets a

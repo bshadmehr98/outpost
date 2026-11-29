@@ -58,7 +58,12 @@ def _join_swarm(host: Host, manager_ip: str, join_token: str, log) -> None:
     if _in_a_swarm(host):
         log(f"  [{host.alias}] already joined")
         return
-    host.run(f"docker swarm join --token {join_token} {manager_ip}:2377", raise_on_failure=True)
+    # The first line names the script in the logs and errors, so it must not be the one with the token.
+    # The token is still on docker's command line on this node while it joins: docker takes it only from --token.
+    host.run(
+        f"# join the swarm as a worker of {manager_ip}\ndocker swarm join --token {join_token} {manager_ip}:2377",
+        raise_on_failure=True,
+    )
     log(f"  [{host.alias}] joined as worker")
 
 

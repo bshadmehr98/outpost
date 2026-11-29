@@ -231,18 +231,28 @@ looks like a server that is down". The rules are in the [CLI reference](../refer
 the only place that starts scp. Here is the ssh one:
 
 ```python
-        completed = subprocess.run(
-            ["ssh", *ssh_options(self.connect_timeout, self.config_file), self.alias, wrap_with_markers(command)],
-            input=stdin,
-            capture_output=True,
-            timeout=timeout,
-        )
+        try:
+            completed = subprocess.run(
+                ["ssh", *ssh_options(self.connect_timeout, self.config_file), self.alias, wrap_with_markers(command)],
+                input=stdin,
+                capture_output=True,
+                timeout=timeout,
+            )
+        except subprocess.TimeoutExpired:
+            logger.debug("[%s] %s: timed out after %ds", self.alias, label, timeout)
+            raise Unreachable(
+                f"[{self.alias}] `{label}` did not finish within {timeout}s; the server may be overloaded or "
+                "the connection hung. Run it again, or log in and look."
+            ) from None
 ```
 
 The argument list is passed to `subprocess.run` as a list, so no local shell is involved: only the
 remote shell parses the last element. `input=stdin` is what ssh forwards to the command's stdin, and
-`capture_output=True` keeps stdout and stderr apart. Chapter [17](17-python-for-systems-tools.md) is
-about `subprocess` itself.
+`capture_output=True` keeps stdout and stderr apart. A script that runs past its `timeout` makes
+`subprocess.run` kill ssh and raise `TimeoutExpired`, which Outpost turns into `Unreachable`: from the
+laptop, "did not finish in time" and "the connection broke" look the same, since nobody knows how far
+the script got. scp gets a timeout too, from the file's size. Chapter
+[17](17-python-for-systems-tools.md) is about `subprocess` itself.
 
 ### Markers: solving the 255 problem
 
@@ -423,6 +433,12 @@ In another, Gitea's API through it (`-k` skips the certificate check here; chapt
 curl -k https://127.0.0.1:8443/api/v1/version
 ```
 
+Every ssh and scp call of a whole command, with its exit code and time:
+
+```
+outpost --debug hosts --refresh
+```
+
 And `Host` itself, with its DEBUG log, from the workspace folder (use the Python that has Outpost
 installed):
 
@@ -460,6 +476,15 @@ file goes through a fresh `mktemp -d` folder and is made `root:root` before it m
 ([design/changes/0005](../../design/changes/0005-secrets-and-file-modes.md)). Lesson: a shared folder
 like `/tmp` is shared with every user; a name you can guess is a name someone else can take first.
 
+**A hung server ended `outpost` with a traceback.** `_run_with_ssh` passed `timeout=` to
+`subprocess.run` but never caught `subprocess.TimeoutExpired`, which is not an `SshError`. A node
+that hung during `infra verify` ended the command with a Python traceback, and `outpost hosts
+--refresh` stopped at it instead of listing it as unreachable. Now a timeout is `Unreachable`, with
+the server, the script's label and the timeout in the message
+(`test_a_hung_ssh_command_is_unreachable_with_the_label_and_timeout` in
+[`tests/test_ssh.py`](../../tests/test_ssh.py)). Lesson: every exception a call can raise is part of
+its contract; a timeout you ask for is one of them.
+
 **A config file that does not exist looks like a dead server.** Before `choose_config_file` checked
 it, a wrong `ssh_config:` path made every ssh call exit 255, and every server looked unreachable. Now
 the error names the file. Lesson: check what you can check before the first network call, because
@@ -486,10 +511,11 @@ afterwards every mistake looks like the network.
    `host.run("id -u", raise_on_failure=True)`. Which error do you get, `Unreachable` or
    `CommandFailed`, and why is that the right one? What does `host.run("id -u")` return without
    `raise_on_failure`?
-5. **Where is the DEBUG log?** Every ssh and scp call is logged at DEBUG on the `outpost.ssh` logger,
-   but nothing in `outpost/cli/` configures logging, so the CLI never shows it. Design a small change
-   (an environment variable, or a flag in [`cli/main.py`](../../outpost/cli/main.py)) that turns it on,
-   and say which test in [`tests/test_cli.py`](../../tests/test_cli.py) you would add.
+5. **Read the DEBUG log.** Run `outpost --debug infra verify <name>` against the lab. How many ssh
+   calls does one node take, and which one is the slowest? Then read `_first_line` in
+   [`ssh/host.py`](../../outpost/ssh/host.py): the label you see is a script's first line. Why must a
+   script that carries a secret never have it there, and which test checks it
+   (`test_no_script_that_carries_a_secret_shows_it_in_its_label`)?
 
 ## Further reading
 

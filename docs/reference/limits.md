@@ -61,11 +61,15 @@ Things Outpost does not do, on purpose or not yet.
 - **Runners belong to the organisation** in `servers.yml` (`pkgs` by default), so repositories
   in that organisation can use them. The token Outpost keeps has no admin scope; registering
   instance-wide runners would need one.
-- **Pinned downloads carry no checksum.** `outpost/versions.py` pins the version and URL of Gitea,
-  Docker, Compose, buildx, CoreDNS, k3s and the runner, but not their sha256, so `fetch` trusts
-  the mirror's TLS for them. Images and npm tarballs from lockfiles are checked by digest; the box
-  as a whole is checked by its manifest and signature after that.
-- **The k3s installer is not pinned.** It is fetched from `get.k3s.io` (`k3s_install` in
-  `mirrors.yml`), which serves the current script, not one tied to the pinned k3s version.
+- **The Docker static tgz has no checksum pin.** Every other pinned download in
+  `outpost/versions.py` is checked against its sha256; Docker publishes `.sha256` files only from
+  29.10.0, and the pinned 29.9.2 has none, so `fetch` trusts the mirror's TLS for it. The box's
+  manifest and signature cover it from then on.
+- **Python lockfile hashes are not checked.** `uv.lock`, `poetry.lock`, `Pipfile.lock` and
+  `--hash=` lines are read as `name==version`; pip downloads over TLS from the index. pip's
+  `--require-hashes` needs a hash for every requirement, dependencies included, and does not fit
+  the per-package, per-platform download (design/changes/0009).
+- **The swarm join token is on a command line on the worker** while `docker swarm join --token`
+  runs: Docker reads it from no other place. `ps` on that node shows it during the join.
 - **Certificates expire silently.** Gitea's certificate is valid for 825 days and the CA for ten
   years; nothing warns before they run out. `outpost pki rotate` makes new ones.

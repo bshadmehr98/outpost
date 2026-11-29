@@ -245,6 +245,22 @@ def test_upload_records_what_gitea_serves_after_a_smaller_box(workspace_dir, cli
     assert workspace.read_state("upload")["distros"] == ["bookworm"]
 
 
+def test_upload_box_refuses_a_file_the_manifest_does_not_list(client, fake_gitea, tmp_path, ca_pem):
+    from outpost import box as boxmod
+    from outpost.endpoints import GiteaEndpoint
+    from outpost.gitea.upload import upload_box
+
+    box = tmp_path / "box"
+    (box / "pypi").mkdir(parents=True)
+    (box / "pypi" / "six-1.16.0-py2.py3-none-any.whl").write_bytes(b"six")
+    boxmod.write_manifest(box)
+    (box / "pypi" / "evil-1.0-py3-none-any.whl").write_bytes(b"added after fetch")
+    gitea = GiteaEndpoint(name="gitea.internal", ip="10.0.0.5", org="pkgs")
+    with pytest.raises(RuntimeError, match=r"(?s)not in the manifest: pypi/evil-1.0-py3-none-any.whl.*outpost fetch"):
+        upload_box(box, client, gitea, ca_pem, "amd64", log=lambda *_: None)
+    assert not [request for request in fake_gitea.requests if request[0] in ("PUT", "POST")]  # nothing was sent
+
+
 def test_upload_puts_every_image_under_the_organisation(client, fake_gitea, tmp_path, ca_pem):
     """python:3.12-slim lands as pkgs/library/python, bitnami/redis as pkgs/bitnami/redis; no other org is made."""
     from outpost import box as boxmod

@@ -37,6 +37,26 @@ def test_manifest_write_and_verify(tmp_path):
     assert "missing" in boxmod.verify_manifest(tmp_path / "empty")[0]
 
 
+def test_verify_names_files_the_manifest_does_not_list(tmp_path):
+    box = make_box(tmp_path / "box")
+    boxmod.write_manifest(box)
+    (box / "pypi" / "evil-1.0-py3-none-any.whl").write_bytes(b"added after fetch")
+    (box / "files" / "gitea" / "1.0" / "extra").write_bytes(b"x")
+    (box / "README").write_text("not a kind's folder: never uploaded, so not checked")
+    assert boxmod.verify_manifest(box) == [
+        "not in the manifest: pypi/evil-1.0-py3-none-any.whl",
+        "not in the manifest: files/gitea/1.0/extra",
+    ]
+
+
+def test_a_fetched_pypi_folder_lists_its_requirements_files(tmp_path):
+    box = make_box(tmp_path / "box")
+    (box / "pypi" / ".requirements-py3.12.txt").write_text("a==1.0\n")
+    manifest = boxmod.write_manifest(box)
+    assert "pypi/.requirements-py3.12.txt" in [item["path"] for item in manifest["items"]]
+    assert boxmod.verify_manifest(box) == []
+
+
 def test_pack_unpack_roundtrip(tmp_path):
     box = make_box(tmp_path / "box")
     made = boxmod.pack(box, tmp_path / "dist")
