@@ -1,12 +1,15 @@
 # Target map for the cleanup
 
+> **Historical.** This is the plan of the October 2026 cleanup, done and merged in pull request #2
+> ([change 0002](../changes/0002-readability-cleanup.md)), kept as written; it was `docs/architecture/target.md`.
+
 This page is the plan the refactor agents follow. It says where every module and function of
 today's `outpost/` goes, what the new names are, and in which order the work happens. Only the code
 inside changes. The CLI commands, flags, output wording, the workspace layout on disk, file formats
 and the `servers.yml` schema stay the same. One exception: help text says "workspace" instead of
 "platform folder".
 
-Read first: [style guide](../development/style.md), [glossary](../glossary.md), `outpost/ssh/`
+Read first: [style guide](../../docs/development/style.md), [glossary](../../docs/glossary.md), `outpost/ssh/`
 (the model package).
 
 ## 0. Rules every step follows

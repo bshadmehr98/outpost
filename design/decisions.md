@@ -1,8 +1,20 @@
 # Decisions, and what we learned
 
+This file holds the "why" behind Outpost's choices and the lessons learned while building it. The
+design as it stands is in [current.md](current.md); larger changes have their own record in
+[changes/](changes/0001-first-release.md).
+
+It has three parts:
+
+- [Decisions](#decisions) and [What we learned](#what-we-learned): the narrative record, kept as it
+  was written while Outpost was built (it lived in `docs/development/decisions.md` until
+  2026-11-29). The course in [docs/learn/](../docs/learn/README.md) quotes its lessons.
+- [Implementation decisions](#implementation-decisions): the small choices made from now on, one
+  numbered entry (D-NNN) each, with the ones awaiting the maintainer's review listed first.
+
 A record of the choices behind Outpost and the things that did not work on the first try.
-Read it as the "why" behind the architecture pages and as a list of traps for anyone building
-something similar.
+Read it as the "why" behind the [architecture pages](../docs/architecture/overview.md) and as a list
+of traps for anyone building something similar.
 
 ## Decisions
 
@@ -276,3 +288,39 @@ directly, as it should, and then, because `Host == Proxy.Host && tls`, wraps the
 without this, which is why every check but apt's passed. The URL is now the Gitea address; Gitea is
 always reached by name, so the two can no longer be equal. Lesson: a proxy's name and the names on
 `NO_PROXY` should not overlap, however harmless it looks.
+
+## Implementation decisions
+
+From now on, a small choice made while building, where the design leaves a question open, gets a
+numbered entry here: D-001, D-002, ... Each entry says what was decided, why, and what it affects.
+A choice that changes a command, a schema, the workspace layout, a state file, what lands on a
+server, the seal or a dependency is not small: it gets a record in [changes/](changes/0003-agentic-environment.md)
+instead ([AGENTS.md](../AGENTS.md), rule 11).
+
+### Awaiting owner review
+
+Choices made without the maintainer are listed here until they are reviewed. When one is reviewed,
+its row says what was decided.
+
+| Item | The question | Status |
+|---|---|---|
+
+### D-001: The docs are split into use and learning, and the design has its own folder
+
+Date: 2026-11-29. Part of [0003](changes/0003-agentic-environment.md).
+
+- `docs/` is for using Outpost: the quickstart, the guide, the architecture pages and the reference.
+  The tutorial folder `docs/tutorial/` is renamed `docs/guide/`, because it is a guide to using the
+  tool, and "tutorial" is now the word for the course.
+- `docs/learn/` is the course: chapters that teach the subjects behind Outpost (ssh, systemd, DNS,
+  the firewall, TLS, packaging, containers) with its code as the example.
+- `design/` holds the design: [README.md](README.md) (why), [current.md](current.md) (how it works
+  today, with the guarantees), this file, [changes/](changes/0001-first-release.md) and
+  [history/](history/README.md). This file moved here from `docs/development/decisions.md`, and the
+  cleanup's target map from `docs/architecture/target.md` to
+  [history/0001-cleanup-target-map.md](history/0001-cleanup-target-map.md).
+
+Why: a reader who wants to run Outpost, one who wants to learn from it, and one who wants to change
+it look for different things. Keeping the design out of `docs/` also keeps the published site
+about use. Links to the old paths are changed with the move (rule 12 of AGENTS.md: no aliases), so
+there are no redirect pages.
