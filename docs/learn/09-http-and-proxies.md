@@ -419,12 +419,14 @@ named `tinyproxy` that allows only the package's own paths. The fix was to use t
    `allowed_by(["*.sendgrid.net"], "evilsendgrid.net")` are both false, and that
    `allowed_by(["*.sendgrid.net"], "sendgrid.net")` is true. Then remove the `$` from `allow_regex`
    and watch the test fail.
-3. **The laptop's own proxy.** `Http` builds its opener with `urllib.request.build_opener`, which
-   includes urllib's `ProxyHandler`, which reads the laptop's `HTTPS_PROXY`. With
+3. **The laptop's own proxy.** urllib's default `ProxyHandler` reads the laptop's `HTTPS_PROXY`. With
    `HTTPS_PROXY=http://10.9.9.9:3128` set and no `NO_PROXY`, what does
-   `urllib.request.proxy_bypass("127.0.0.1:5000")` say, and where would a request to the tunnel go?
-   Decide whether the tunnel's `Http` should ignore proxies, and write the test in
-   [`tests/test_http.py`](../../tests/test_http.py) that proves your choice.
+   `urllib.request.proxy_bypass("127.0.0.1:5000")` say, and where would a request to the ssh tunnel
+   go? Read how `Http` answers that in `_is_this_machine` in [`http.py`](../../outpost/http.py) and in
+   [design/changes/0005](../../design/changes/0005-secrets-and-file-modes.md), then run
+   `test_the_tunnel_on_this_machine_never_goes_through_the_laptops_proxy` and
+   `test_mirrors_go_through_the_laptops_proxy` in [`tests/test_http.py`](../../tests/test_http.py).
+   Why must `fetch` keep using the proxy? What would `[::1]` as the base do?
 4. **`NO_PROXY` and networks.** In Python, check
    `urllib.request.proxy_bypass_environment("10.1.2.3", {"no": "10.0.0.0/8"})`. Then read
    `make_proxy_endpoint`: which entries make sure a Python program on a node still reaches Gitea

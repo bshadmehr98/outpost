@@ -83,6 +83,23 @@ def test_backup_pauses_gitea_archives_and_copies_home(workspace_dir, monkeypatch
     assert workspace.read_state("backup")["sha256"] == hashlib.sha256(b"archive-bytes").hexdigest()
 
 
+def test_backup_folder_and_archive_are_private_to_the_ssh_user(workspace_dir, monkeypatch):
+    """The archive holds app.ini's secrets, gitea.key and the database: only root and the ssh user (for scp)
+    may read it, from its first byte, and kept on the server with --keep-on-server."""
+    host = FakeHost("gitea-1", responses=[(r"gitea --version", "gitea version 28.2.0 built with go")])
+    monkeypatch.setattr(outpost.system, "Host", lambda alias, config_file=None: host)
+    local = gitea.backup(AirGappedSystem.load(workspace_dir), keep_on_server=True, log=lambda *_: None)
+    assert local.stat().st_mode & 0o777 == 0o600, "the laptop's copy is a secret too"
+    archive_script = next(s for s in host.scripts if "tar -C /" in s)
+    folder = "/var/tmp/outpost-backups"
+    assert f'chown "${{SUDO_USER:-root}}" {folder} && chmod 700 {folder}' in archive_script
+    assert archive_script.index("umask 077") < archive_script.index("tar -C /"), "the archive is 600 when made"
+    remote = host.gets[0][0]
+    assert f'chown "${{SUDO_USER:-root}}" {remote}' in archive_script, "scp reads it as the ssh user"
+    assert "755" not in archive_script and "644" not in archive_script
+    assert not any(s.startswith("rm -f") for s in host.scripts), "--keep-on-server keeps it"
+
+
 def test_backup_hashes_the_archive_in_chunks_whatever_its_size(workspace_dir, monkeypatch):
     """The sha256 is read in chunks, so a 3 GB archive is hashed too (it was skipped above 2 GB, and read whole below)."""
     host = FakeHost(
@@ -115,6 +132,8 @@ def test_restore_moves_current_data_aside_and_checks_the_token(workspace_dir, tm
     gitea.restore(system, archive, log=messages.append)
     joined = "\n".join(host.scripts)
     assert host.puts == [(str(archive), "/var/tmp/outpost-backups/restore.tar.gz")]
+    assert host.put_modes["/var/tmp/outpost-backups/restore.tar.gz"] == "0600", "only root may read the archive"
+    assert 'chown "${SUDO_USER:-root}" /var/tmp/outpost-backups && chmod 700 /var/tmp/outpost-backups' in joined
     assert (
         "mv /var/lib/gitea/data /var/lib/gitea/data.before-restore-" in joined
         and "tar -xzf /var/tmp/outpost-backups/restore.tar.gz -C /" in joined

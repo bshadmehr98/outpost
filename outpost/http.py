@@ -7,7 +7,8 @@
     http.download("https://example.com/tool.tgz", Path("box/files/tool.tgz"), sha256="...")
 
 It supports a private CA, a fixed Host header (for talking to Gitea through an ssh tunnel), Basic
-and Bearer auth, and downloads that stream to disk.
+and Bearer auth, and downloads that stream to disk. Requests honour the laptop's HTTP(S)_PROXY and
+NO_PROXY, except when the base is this machine (the ssh tunnel on 127.0.0.1): those never use a proxy.
 
 A dropped connection or a busy server is not a reason to fail a fetch of a thousand files, so reads
 (GET and HEAD) are retried a few times, and each retry is said on stderr. Writes are never retried:
@@ -18,6 +19,7 @@ Every request and download is logged at DEBUG on the `outpost.http` logger.
 
 import base64
 import hashlib
+import ipaddress
 import json
 import logging
 import socket
@@ -25,6 +27,7 @@ import ssl
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -156,7 +159,12 @@ class Http:
             ctx.load_verify_locations(str(ca_file))
         if not verify_hostname:
             ctx.check_hostname = False  # the ssh tunnel already authenticated the server
-        self._opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=ctx))
+        handlers: list[urllib.request.BaseHandler] = [urllib.request.HTTPSHandler(context=ctx)]
+        if _is_this_machine(self.base):
+            # No proxy: the laptop's HTTPS_PROXY cannot reach an ssh tunnel on this machine. Any other
+            # base keeps urllib's default ProxyHandler, which reads HTTP(S)_PROXY and NO_PROXY.
+            handlers.append(urllib.request.ProxyHandler({}))
+        self._opener = urllib.request.build_opener(*handlers)
 
     def get(self, path: str, **kw) -> Response:
         """A GET request; see request()."""
@@ -277,7 +285,13 @@ class Http:
             return Response(e.code, dict(e.headers), e.read())
 
     def _build_request(self, method: str, url: str, data, headers: dict | None) -> urllib.request.Request:
-        request = urllib.request.Request(url, data=data, method=method, headers=self._headers(headers))
+        headers = self._headers(headers)
+        authorization = headers.pop("Authorization", None)
+        request = urllib.request.Request(url, data=data, method=method, headers=headers)
+        if authorization:
+            # Unredirected: the credentials are for this server only, never for where a redirect points (a
+            # registry sends blobs on to S3 or a CDN, and S3 refuses a signed URL that also has a token).
+            request.add_unredirected_header("Authorization", authorization)
         if self.host_header:
             request.add_unredirected_header("Host", self.host_header)
         return request
@@ -330,6 +344,17 @@ def sha256_file(path: Path) -> str:
         while chunk := f.read(CHUNK):
             h.update(chunk)
     return h.hexdigest()
+
+
+def _is_this_machine(base: str) -> bool:
+    """True when base's host is localhost or a loopback address, such as https://127.0.0.1:41234."""
+    host = urllib.parse.urlsplit(base).hostname or ""
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:  # a name, not an address
+        return False
 
 
 def _no_query(url: str) -> str:

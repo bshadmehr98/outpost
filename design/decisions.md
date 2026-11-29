@@ -297,6 +297,15 @@ and a missing tool is a failure, not a smaller job; an `After=` on a unit you do
 that unit's own ordering, so read its file; copy a firewall's boot order from the distro's own
 firewall units.
 
+**Readable by the ssh user is not readable by everyone.** scp logs in as the ssh user, so files it
+had to read or write were made for everyone: backups 644 in a 755 folder, uploads staged at
+`/tmp/outpost-<name>`, installed with the ssh user as owner. A review of where secrets go found these,
+plus a shared `Http` whose registry token outlived the push, and secrets written before their `chmod`
+([0005](changes/0005-secrets-and-file-modes.md)). The fixes give such files to the ssh user alone
+(`"${SUDO_USER:-root}"`), stage through `mktemp -d`, set the mode before the content (`umask 077`,
+`os.open(..., 0o600)`) and give the registry its own `Http`. Lesson: decide who owns a file, not
+which bits others get; and an object passed around is state passed around.
+
 ## Implementation decisions
 
 From now on, a small choice made while building, where the design leaves a question open, gets a
