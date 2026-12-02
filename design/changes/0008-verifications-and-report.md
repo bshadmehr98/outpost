@@ -2,7 +2,7 @@
 
 ## Status
 
-`implemented, unreleased` (asked for by the maintainer and merged in pull request #8, 2026-11-29).
+`implemented in 0.1.0` (asked for by the maintainer and merged in pull request #8, 2026-11-29).
 
 ## Context
 

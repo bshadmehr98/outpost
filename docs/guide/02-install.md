@@ -15,14 +15,14 @@ installs Python or anything else on a server; it sends shell scripts and static 
 
 ## Install
 
-Outpost is not on PyPI yet. From a checkout of the repository:
+Outpost is on PyPI as `outpost-airgap`; the command it installs is `outpost`:
 
 ```
-pipx install .           # or: uv tool install .
+pipx install outpost-airgap     # or: uv tool install outpost-airgap
 outpost --help
 ```
 
-For development, in a virtual environment:
+From a checkout, `pipx install .` installs the code as it is. For development, in a virtual environment:
 
 ```
 uv venv && uv pip install -e '.[dev]' pip     # or python -m venv .venv && pip install -e '.[dev]'

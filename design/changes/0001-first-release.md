@@ -2,7 +2,8 @@
 
 ## Status
 
-`implemented in 0.1.0` (released 2026-10-26, commit `d7b5f1b`). Written afterwards, on 2026-11-29,
+`implemented in 0.1.0` (finished 2026-10-26, commit `d7b5f1b`; first published, with the changes
+0002 to 0009, on 2026-12-02). Written afterwards, on 2026-11-29,
 as a record of the design the first release shipped with. The design today is
 [current.md](../current.md).
 

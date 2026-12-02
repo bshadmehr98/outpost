@@ -1,8 +1,8 @@
-# Outpost: the design today (0.1.0 and the Unreleased changes)
+# Outpost: the design today (0.1.0)
 
 This is the design as it stands: what Outpost does, the model it is built on, every command, every
 file it reads and writes, what lands on each server, the seal, and the behaviour it guarantees. It
-covers version 0.1.0 and everything under "Unreleased" in the [CHANGELOG](../CHANGELOG.md). Why it
+covers version 0.1.0 (see the [CHANGELOG](../CHANGELOG.md)). Why it
 looks like this is in [`README.md`](README.md), [`decisions.md`](decisions.md) and
 [`changes/`](changes/0001-first-release.md). The user documentation in [`docs/`](../docs/index.md)
 explains the same things with examples.
