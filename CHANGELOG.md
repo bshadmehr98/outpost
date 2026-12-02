@@ -2,7 +2,7 @@
 
 All notable changes to Outpost. The format follows Keep a Changelog; versions follow SemVer.
 
-## Unreleased
+## [Unreleased]
 
 ### Added
 - A course: `docs/learn/`, twenty chapters that teach systems engineering (ssh, shell, systemd, permissions, routing, DNS, the kernel firewall, proxies, TLS and PKI, integrity, package managers, container images, Docker, Swarm and k3s, CI/CD, Python for systems tools, testing infrastructure code, day-two operations, security) from zero, with Outpost's code as the worked example, lab exercises and the lessons learned building it.
@@ -122,7 +122,7 @@ All notable changes to Outpost. The format follows Keep a Changelog; versions fo
 - Python lockfile hashes (`uv.lock`, `poetry.lock`, `Pipfile.lock`, `--hash=`) are read as `name==version` and not checked against what pip downloads; a known limit in `docs/reference/limits.md` (design/changes/0009-cli-errors-and-supply-chain.md).
 - The docs speak the glossary (`docs/reference/platform-folder.md` is `docs/reference/workspace.md`), and the module map, the counts, the ssh config rules and the commands match the code.
 
-## 0.1.0 - 2026-10-26
+## [0.1.0] - 2026-10-26
 
 First public release.
 

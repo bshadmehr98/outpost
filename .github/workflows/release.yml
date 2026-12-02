@@ -1,23 +1,56 @@
-# A tag v* builds the package, publishes it to PyPI (trusted publishing: add this repository and
-# workflow as a publisher on pypi.org for the project outpost-airgap, no token needed) and makes a
-# GitHub release with the archives and the matching CHANGELOG section.
+# Publishes a release of a version tag: the package on PyPI (trusted publishing: this repository and
+# workflow are the publisher on pypi.org for outpost-airgap, no token needed), then a GitHub release
+# with the archives and the version's CHANGELOG section. tag.yml creates the tag when a release pull
+# request is merged and starts this workflow on it (design/versioning.md); pushing a tag works too.
+# Started by hand on a branch it is a rehearsal: the tests run and the package is built and checked,
+# nothing is published.
 name: release
 on:
   push:
-    tags: ["v*"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: release, cancel-in-progress: false }   # never two at once, never cut short
 jobs:
+  tests:
+    uses: ./.github/workflows/ci.yml      # unit, package and integration, as on main
   build:
+    needs: tests
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      publish: ${{ steps.v.outputs.publish }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install build && python -m build
-      - run: pip install dist/*.whl && test "v$(outpost --version | awk '{print $2}')" = "${GITHUB_REF_NAME}"
+      - name: The package carries the tag's version
+        id: v
+        env: { REF_TYPE: "${{ github.ref_type }}", REF_NAME: "${{ github.ref_name }}" }
+        run: |
+          pip install dist/*.whl
+          built=$(outpost --version | awk '{print $2}')
+          if [ "$REF_TYPE" != tag ]; then
+            echo "Rehearsal: built $built, publishing nothing."
+            { echo "version=$built"; echo "publish=false"; echo "prerelease=false"; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          version="${REF_NAME#v}"
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$'; then
+            echo "::error::'$REF_NAME' is not a version tag such as v1.2.3 or v1.2.3-rc.1"; exit 1
+          fi
+          if [ "$(scripts/changelog.sh pep440 "$version")" != "$built" ]; then
+            echo "::error::The tag says $version but outpost --version says $built."; exit 1
+          fi
+          case "$version" in *-*) prerelease=true ;; *) prerelease=false; scripts/changelog.sh notes "$version" >/dev/null ;; esac
+          { echo "version=$version"; echo "publish=true"; echo "prerelease=$prerelease"; } >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with: { name: dist, path: dist/ }
   pypi:
     needs: build
+    if: needs.build.outputs.publish == 'true'
     runs-on: ubuntu-latest
     environment: pypi
     permissions: { id-token: write }
@@ -26,14 +59,20 @@ jobs:
         with: { name: dist, path: dist/ }
       - uses: pypa/gh-action-pypi-publish@release/v1
   github-release:
-    needs: build
+    needs: [build, pypi]
     runs-on: ubuntu-latest
     permissions: { contents: write }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: dist, path: dist/ }
-      - name: Notes from the changelog
-        run: awk -v tag="${GITHUB_REF_NAME#v}" '/^## /{p = index($0, tag) > 0} p' CHANGELOG.md > notes.md
-      - env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file notes.md
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.build.outputs.version }}
+          PRERELEASE: ${{ needs.build.outputs.prerelease }}
+        run: |
+          flags=(--title "$TAG" --verify-tag)
+          if scripts/changelog.sh notes "$VERSION" > notes.md 2>/dev/null; then flags+=(--notes-file notes.md); else flags+=(--generate-notes); fi
+          if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi
+          gh release create "$TAG" dist/* "${flags[@]}"
