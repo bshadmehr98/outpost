@@ -4,7 +4,27 @@ All notable changes to Outpost. The format follows Keep a Changelog; versions fo
 
 ## [Unreleased]
 
-### Added
+## [0.1.0] - 2026-12-02
+
+First public release. Version 0.1.0 was first finished on 2026-10-26 (commit `d7b5f1b`) but never
+published; this release is that version with everything built since, listed after what it does.
+
+### What it does
+- `fetch` downloads what lockfiles, Dockerfiles and needs files ask for (PyPI wheels, npm tarballs, apt packages with their dependency trees, container images, plain files) into one folder, the box, plus the pinned Gitea, Docker, Compose, buildx, CoreDNS, k3s and Actions runner binaries.
+- `gitea setup` installs a single-binary Gitea over SSH with a private CA, an admin, a narrowly scoped token and an organisation, then seals the server.
+- `upload` pushes the box into Gitea's PyPI, npm, Debian, generic and container registries and builds the `config` image.
+- `infra setup` prepares Compose, Swarm or k3s nodes: trust, client configuration, seal, then CoreDNS, Docker or k3s and the Actions runner installed from Gitea; `infra verify` proves it with a table of checks.
+- `check` runs smoke scenarios; `demo push` deploys a real application through Gitea Actions on the sealed nodes, with a build-time and a live internet probe.
+- The seal is an iptables chain built in the filter table (REJECT) and the security table (DROP), hooked into OUTPUT, FORWARD and DOCKER-USER, restored at boot, so hosts, containers and pods are all covered.
+- `lab up` gives four throwaway servers in Docker to run the whole thing without a VPS.
+- Day two: `hosts` (what every server runs), `gitea backup` and `gitea restore`, automatic backup before a Gitea upgrade, `infra upgrade` (OS security updates from Gitea), `pki rotate`, `report` (one HTML page of evidence).
+- `outpost ui`: a local dashboard for people who do not want to type commands: a Home page with three questions, a Machines page, Applications, step-by-step pages that say what each button will do, narrated progress, failures translated into a sentence and a fix, a history in plain words, and the proof report.
+- Architectures: `arch: amd64` (default) or `arm64` in `servers.yml` selects every download.
+
+### Known limits
+See docs/reference/limits.md. Tested on Ubuntu 24.04 containers in the lab; no run on real virtual machines yet.
+
+### Added since the draft of 2026-10-26
 - A course: `docs/learn/`, twenty chapters that teach systems engineering (ssh, shell, systemd, permissions, routing, DNS, the kernel firewall, proxies, TLS and PKI, integrity, package managers, container images, Docker, Swarm and k3s, CI/CD, Python for systems tools, testing infrastructure code, day-two operations, security) from zero, with Outpost's code as the worked example, lab exercises and the lessons learned building it.
 - The design folder `design/`: why Outpost exists (`README.md`), the design as it stands with numbered guarantees and the tests that check them (`current.md`), the decisions and lessons learned (`decisions.md`, moved from `docs/development/`), change records (`changes/`) and history. See design/changes/0003-agentic-environment.md.
 - An environment for AI coding tools and contributors: `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `SECURITY.md`; `.claude/` with skills for the task flow (start, plan, implement, sync docs, verify, open a pull request, address a review) and for Outpost's usual changes (a kind, an infrastructure type, a distro, a verification, a check, a command, a lesson, the integration tests), five reviewer agents and hooks (no edits on `main`, format each edited Python file, a reminder to open a pull request); `scripts/check.sh`, the one gate CI runs; `tests/test_docs.py` (every relative link resolves, every page is in the site's navigation); a pull request template, issue templates and claude[bot]'s review workflow.
@@ -30,7 +50,7 @@ All notable changes to Outpost. The format follows Keep a Changelog; versions fo
 - `outpost upload --allow-unsigned` uploads a box from elsewhere that is not signed, or cannot be checked, with a warning.
 - A `files:` entry in a needs file may carry `sha256:`; fetch refuses a download that does not match it.
 
-### Changed
+### Changed since the draft of 2026-10-26
 - `outpost upload` refuses a box from elsewhere (`tar.xz` files, or a folder that is not the workspace's own `box/`) that has no `manifest.sig`, or no `pki/box.pub` to check it with, unless `--allow-unsigned`. The workspace's own `box/` may still be unsigned.
 - The k3s installer is the `install.sh` of the pinned k3s tag (`<github>/k3s-io/k3s/raw/<tag>/install.sh`), not `https://get.k3s.io`. The default of `k3s_install` in `mirrors.yml` is now empty; a `mirrors.yml` that still sets `k3s_install: https://get.k3s.io` must drop the line (its file fails the sha256 pin).
 - `docs/tutorial/` is now `docs/guide/` (it shows how to use Outpost; the course is `docs/learn/`), and the docs' front page has the two tracks.
@@ -47,7 +67,7 @@ All notable changes to Outpost. The format follows Keep a Changelog; versions fo
 - The demo and the `hello-python` and `hello-k3s` checks use the explicit names; the dashboard's project scan reads a Gitea name back into the need that produces it (`${GITEA}/${ORG}/library/python:3.12-slim` is proposed as `python:3.12-slim`; a literal `gitea.internal/pkgs/...` name is read back when `servers.yml` names that Gitea).
 - Migration: re-run `outpost upload` so images land under `pkgs`, re-run `outpost infra setup <name>` so `daemon.json` and `registries.yaml` are rewritten, and change the `FROM` and `image:` lines of your projects to the Gitea names (`outpost init` templates and `demo/` are updated; an existing `demo/` folder is yours to edit).
 
-### Fixed
+### Fixed since the draft of 2026-10-26
 - `outpost-egress status` says `open` only when no hook of the seal is left, for IPv4 or IPv6, in either table; a server with only an IPv6, `FORWARD` or `DOCKER-USER` hook left read `open` and now reads `partly sealed` (design/decisions.md D-002).
 - `outpost --help` lists every action: `gitea info`, `infra list`, `demo status` and `egress T seal|open|status` were missing; a test keeps the overview complete.
 - The seal comes back at boot before the network, not after it: `outpost-egress.service` is ordered like Debian's `netfilter-persistent.service` (`DefaultDependencies=no`, `Before=network-pre.target`), after the other firewall loaders and cloud-init's local stage. Before, a process could connect out in the moment between the network coming up and the seal. See design/changes/0004-seal-at-boot-and-ipv6.md.
@@ -102,7 +122,7 @@ All notable changes to Outpost. The format follows Keep a Changelog; versions fo
 - k3s: `/etc/rancher/k3s/registries.yaml` is written on every setup and k3s is restarted when it changed (a new Gitea name or CA); before, it was written only on install. Agents get `--node-ip <their address>`, as the server did. The installer runs again when the k3s command line changed (kept in `/etc/rancher/k3s/outpost-install-exec`, without the token), so a changed `args:` reaches the server too. Nodes set up before this change run the installer once more on their next `infra setup`.
 - `upload` of a smaller box (only new images, or a box from another workspace) dropped the apt, apk and rpm sources of earlier uploads from the config image and `state/upload.json`. The sources are now those Gitea serves, out of the last record and the box.
 
-### Security
+### Security since the draft of 2026-10-26
 - Credentials are sent only to the server asked, never on to where it redirects: Docker Hub's redirect of a blob to its storage carried the registry token along, which S3 refuses (`Only one auth mechanism allowed`) and which leaked the token to that host. See design/changes/0005-secrets-and-file-modes.md.
 
 - Every pinned download in `outpost/versions.py` (Gitea, CoreDNS, the runner, Compose, buildx, k3s, its airgap images and its installer) carries a sha256 per CPU type, copied from each project's published checksum file, and `fetch` refuses a file that does not match; a file already in the box that does not match is fetched again. The Docker static tgz is not pinned: Docker publishes no checksum for 29.9.2.
@@ -117,26 +137,10 @@ All notable changes to Outpost. The format follows Keep a Changelog; versions fo
 - The dashboard refuses requests from other web pages: a non-GET request with a foreign `Origin`, a POST or JSON PUT without `Content-Type: application/json`, and any request whose `Host` is not 127.0.0.1, localhost or `[::1]` (which also blocks DNS rebinding) get 403.
 - `backups/`, which holds Gitea's keys, secrets and database, was removed from the repository's history and is in `.gitignore`.
 
-### Documented
+### Documented since the draft of 2026-10-26
 - Gitea Actions jobs run as root on the first node of each infrastructure (host mode), so whoever can push a workflow can open that node's seal. A runner user would still need Docker or the k3s admin config, which are root-equivalent; it is a known limit in `docs/reference/limits.md`.
 - Python lockfile hashes (`uv.lock`, `poetry.lock`, `Pipfile.lock`, `--hash=`) are read as `name==version` and not checked against what pip downloads; a known limit in `docs/reference/limits.md` (design/changes/0009-cli-errors-and-supply-chain.md).
 - The docs speak the glossary (`docs/reference/platform-folder.md` is `docs/reference/workspace.md`), and the module map, the counts, the ssh config rules and the commands match the code.
 
-## [0.1.0] - 2026-10-26
-
-First public release.
-
-### What it does
-- `fetch` downloads what lockfiles, Dockerfiles and needs files ask for (PyPI wheels, npm tarballs, apt packages with their dependency trees, container images, plain files) into one folder, the box, plus the pinned Gitea, Docker, Compose, buildx, CoreDNS, k3s and Actions runner binaries.
-- `gitea setup` installs a single-binary Gitea over SSH with a private CA, an admin, a narrowly scoped token and an organisation, then seals the server.
-- `upload` pushes the box into Gitea's PyPI, npm, Debian, generic and container registries and builds the `config` image.
-- `infra setup` prepares Compose, Swarm or k3s nodes: trust, client configuration, seal, then CoreDNS, Docker or k3s and the Actions runner installed from Gitea; `infra verify` proves it with a table of checks.
-- `check` runs smoke scenarios; `demo push` deploys a real application through Gitea Actions on the sealed nodes, with a build-time and a live internet probe.
-- The seal is an iptables chain built in the filter table (REJECT) and the security table (DROP), hooked into OUTPUT, FORWARD and DOCKER-USER, restored at boot, so hosts, containers and pods are all covered.
-- `lab up` gives four throwaway servers in Docker to run the whole thing without a VPS.
-- Day two: `hosts` (what every server runs), `gitea backup` and `gitea restore`, automatic backup before a Gitea upgrade, `infra upgrade` (OS security updates from Gitea), `pki rotate`, `report` (one HTML page of evidence).
-- `outpost ui`: a local dashboard for people who do not want to type commands: a Home page with three questions, a Machines page, Applications, step-by-step pages that say what each button will do, narrated progress, failures translated into a sentence and a fix, a history in plain words, and the proof report.
-- Architectures: `arch: amd64` (default) or `arm64` in `servers.yml` selects every download.
-
-### Known limits
-See docs/reference/limits.md. Tested on Ubuntu 24.04 containers in the lab; no run on real virtual machines yet.
+[Unreleased]: https://github.com/bshadmehr98/outpost/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/bshadmehr98/outpost/releases/tag/v0.1.0

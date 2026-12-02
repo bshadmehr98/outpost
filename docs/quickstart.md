@@ -5,7 +5,7 @@ this is for the second time.
 
 ```
 # laptop: python 3.11+, ssh, openssl, docker (for OS packages and the lab)
-pipx install .                          # from a checkout; not on PyPI yet
+pipx install outpost-airgap            # the command is outpost
 
 outpost init my-workspace && cd my-workspace
 outpost lab up                          # no servers? throwaway ones in Docker; writes servers.yml

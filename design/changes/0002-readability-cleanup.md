@@ -2,7 +2,7 @@
 
 ## Status
 
-`implemented` (merged in pull request #2, merge commit `3783690`, 2026-10-29; 45 commits from
+`implemented in 0.1.0` (merged in pull request #2, merge commit `3783690`, 2026-10-29; 45 commits from
 `b529b8c` to `ca57bfb`, 2026-10-28 and 2026-10-29). Unreleased: the CHANGELOG has one entry for it.
 Written afterwards, on 2026-11-29. The plan it followed is kept as written in
 [history/0001-cleanup-target-map.md](../history/0001-cleanup-target-map.md).

@@ -108,7 +108,7 @@ afternoon:
 Needs Python 3.11+, `ssh`, `openssl` and Docker on your machine.
 
 ```
-pipx install .                         # from a checkout; not on PyPI yet
+pipx install outpost-airgap           # the command is outpost
 outpost init my-workspace && cd my-workspace
 outpost lab up                         # four "servers" in Docker; servers.yml written for them
 outpost fetch                          # the demo's needs + Gitea, Docker, k3s, CoreDNS, the runner → box/
